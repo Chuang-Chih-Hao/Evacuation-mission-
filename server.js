@@ -15,6 +15,7 @@ import {
 import { openStorage } from './game/storage.js';
 import { BANK } from './game/math.js';
 
+const VERSION = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version;
 const pages = new Map(),
   root = new URL('./public/', import.meta.url);
 function asset(path, type, url) {
@@ -57,6 +58,7 @@ export function csv(r) {
       '正確答案',
       '單位',
       '結果',
+      '可能需要複習',
       '首次提交',
       '累計作答秒數',
       '提示次數',
@@ -73,6 +75,7 @@ export function csv(r) {
         a.expected,
         a.unit,
         a.ok ? '答對' : '待修正',
+        a.mistake || '',
         a.first ? '是' : '否',
         a.time,
         a.hints,
@@ -151,7 +154,7 @@ export function createServer({
         'application/json',
         JSON.stringify({
           status: 'ok',
-          version: '1.0.0',
+          version: VERSION,
           commit: process.env.RENDER_GIT_COMMIT || null,
         }),
       );

@@ -276,6 +276,12 @@ export function teacherUI(game, send, leave) {
             Math.floor(p.task.age) +
             ' 秒</div>'
           : '') +
+        '<h3>需留意的錯答</h3><p>' +
+        (Object.entries(p.summary.mistakes || {})
+          .sort((a, b) => b[1] - a[1])
+          .map(([k, v]) => esc(k) + ' ×' + v)
+          .join('、') || '目前沒有錯答') +
+        '</p>' +
         '<h3>最近作答</h3>' +
         p.answers
           .slice(-4)

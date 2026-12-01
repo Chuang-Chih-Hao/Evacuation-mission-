@@ -399,3 +399,35 @@ export function correct(input, q) {
     Math.abs(v - q.answer) < (q.options ? 1e-8 : 0.00500001)
   );
 }
+
+export function errorFeedback(input, q) {
+  if (q.options)
+    return {
+      kind: '路線條件與比較',
+      advice: '重新檢查座位或時限，再比較符合條件的路線。',
+    };
+  const entered = parseAnswer(input, q);
+  if (!Number.isFinite(entered))
+    return {
+      kind: '答案格式或單位',
+      advice:
+        '可以輸入數字或分數。若有填單位，請使用題目指定的「' + q.unit + '」。',
+    };
+  const ratio = q.answer > 0 ? entered / q.answer : 0;
+  if ([60, 1 / 60].some((k) => Math.abs(ratio / k - 1) < 0.001))
+    return {
+      kind: '時間單位換算',
+      advice: '檢查小時與分鐘。1 小時是 60 分鐘，先統一速率和時間的單位。',
+    };
+  if ([1000, 0.001].some((k) => Math.abs(ratio / k - 1) < 0.001))
+    return {
+      kind: '距離單位換算',
+      advice: '檢查公里與公尺。先把題目中的距離寫成同一種單位。',
+    };
+  if (q.topic.includes('平均'))
+    return {
+      kind: '平均速率計算',
+      advice: '把每段距離加起來，再除以完整行程的時間。',
+    };
+  return { kind: q.topic, advice: q.hint };
+}

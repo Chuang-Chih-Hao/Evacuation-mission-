@@ -15,6 +15,6 @@ test('Production HTTP routes and health', async (t) => {
     '/vendor/three.core.js',
   ])
     assert.equal((await fetch(url + path)).status, 200);
-  assert.equal((await (await fetch(url + '/health')).json()).version, '1.0.0');
+  assert.equal((await (await fetch(url + '/health')).json()).version, '1.1.0');
   assert.equal((await fetch(url + '/game/math.js')).status, 404);
 });

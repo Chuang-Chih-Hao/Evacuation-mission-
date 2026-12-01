@@ -38,3 +38,7 @@ Node HTTP 服務提供靜態資源及 /health，ws 接手同源 /live WebSocket�
 ## 持續部署
 
 使用同一個 Render 免費新加坡 Web Service，服務 ID 為 srv-dc7eb6nlot8c739cqb30，GitHub 來源為指定 repo 的 main 分支。推送後檢查部署 commit、Build 與 Runtime Logs、/health 的版本及 commit。建置指令為 npm ci && npm run build，啟動指令為 npm start。不要另建服務。render.yaml 定義 HTTP 健康路徑；透過連接器直接建立的服務可使用 Render 預設連接埠探測，公開 /health 始終能獨立檢查。
+
+## 公開站回測
+
+維護者可在某個 commit 已上線後，把 Render 環境變數 VERIFY_PUBLIC_COMMIT 設為該 commit 的完整 SHA。以相同 commit 再建置時，驗證程式先比對公開 /health，再透過公開 WSS 用獨立測試房間驗證師生連線、權限、答題、移動、重連與 CSV。它會清除自己建立的隊員並在 Build Logs 留下 CLASSROOM_VERIFY_OK。後續不同 commit 的一般建置會跳過這項回測。

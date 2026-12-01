@@ -35,6 +35,7 @@ export function studentUI(game, send, identity, leave) {
     chosen = '',
     draft = '',
     draftId = '',
+    previousInventory = null,
     audio = null;
   let low = localStorage.getItem('evac.low') === '1',
     reduced =
@@ -46,7 +47,7 @@ export function studentUI(game, send, identity, leave) {
  <div class="hud mini"><button data-panel="map" aria-label="開啟戰術地圖"><canvas id="mini"></canvas></button></div>
  <div class="hud metrics"><div class="glass" id="metrics"></div></div><div class="joy" id="joy" aria-label="移動搖桿"><i></i></div>
  <div class="hud dock"><button class="mainact" id="interact">互動 E</button><button data-panel="bag">背包 I</button><button data-panel="team">小隊</button><button data-panel="map">地圖 M</button></div>
- <aside class="drawer" id="drawer" hidden><header><h2 id="drawerTitle"></h2><button id="close" aria-label="關閉面板">✕</button></header><div id="drawerBody"></div></aside></div>`;
+ <div id="pickup" class="pickup" aria-live="polite" hidden></div><aside class="drawer" id="drawer" hidden><header><h2 id="drawerTitle"></h2><button id="close" aria-label="關閉面板">✕</button></header><div id="drawerBody"></div></aside></div>`;
   try {
     world = makeScene($('world'), { low, reduced });
   } catch {
@@ -539,6 +540,32 @@ export function studentUI(game, send, identity, leave) {
         previousTask = '';
       }
       seenGen = s.generation;
+      if (previousInventory && s.status === 'playing') {
+        const gains = Object.entries(me.items).filter(
+          ([id, n]) => n > (previousInventory[id] || 0),
+        );
+        if (gains.length) {
+          const el = $('pickup');
+          el.textContent = gains
+            .map(
+              ([id, n]) =>
+                '＋ ' + ITEMS[id] + ' ×' + (n - (previousInventory[id] || 0)),
+            )
+            .join('　');
+          el.hidden = false;
+          if (!reduced)
+            el.animate(
+              [
+                { opacity: 0, transform: 'translateY(9px)' },
+                { opacity: 1, transform: 'translateY(0)' },
+              ],
+              { duration: 220 },
+            );
+          clearTimeout(el.hideTimer);
+          el.hideTimer = setTimeout(() => (el.hidden = true), 2700);
+        }
+      }
+      previousInventory = { ...me.items };
       goal = nextGoal();
       world?.set(s, identity, goal);
       drawMap($('mini'), s, identity, goal);

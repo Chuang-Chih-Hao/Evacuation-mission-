@@ -25,7 +25,7 @@ async def main():
         browser = await pw.chromium.launch(**kwargs)
         sessions, errors = [], []
         async def client(role, index, viewport):
-            context = await browser.new_context(viewport=viewport, ignore_https_errors=True, reduced_motion='reduce')
+            context = await browser.new_context(viewport=viewport, ignore_https_errors=bool(os.getenv('BROWSER_PROXY')), reduced_motion='reduce', has_touch=role=='student' and index==3)
             await context.add_init_script("localStorage.setItem('evac.low','1')")
             page = await context.new_page()
             rec = {'state': None, 'events': [], 'role': role}
@@ -113,6 +113,22 @@ async def main():
         assert current()['done']==1 and current()['vehicle']=='bike' and len(seen['state']['players'])==4
         print('PASS: tasks, retries, hints, server rewards, movement, pause, reconnect',flush=True)
         await teacher.locator('[data-op=resume]').click()
+        touch,touch_state=pupils[3]
+        await touch.set_viewport_size({'width':390,'height':844})
+        await touch.locator('#joy').wait_for()
+        touch_id=next(x['id'] for x in seen['state']['players'] if x['name']=='測試隊員4')
+        def touch_player():
+            return next(x for x in seen['state']['players'] if x['id']==touch_id)
+        tx,tz=touch_player()['x'],touch_player()['z']
+        pad=await touch.locator('#joy').bounding_box()
+        x,y=pad['x']+pad['width']/2,pad['y']+pad['height']/2
+        cdp=await touch.context.new_cdp_session(touch)
+        await cdp.send('Input.dispatchTouchEvent',{'type':'touchStart','touchPoints':[{'x':x,'y':y}]})
+        await cdp.send('Input.dispatchTouchEvent',{'type':'touchMove','touchPoints':[{'x':x+25,'y':y}]})
+        try:
+            await until(lambda: abs(touch_player()['x']-tx)+abs(touch_player()['z']-tz)>.25,'touch joystick movement')
+        finally:
+            await cdp.send('Input.dispatchTouchEvent',{'type':'touchEnd','touchPoints':[]})
         await teacher.locator('#switchView').click()
         await teacher.locator('#watch').wait_for()
         assert await teacher.locator('#watch').evaluate("c=>!!c.getContext('webgl2')")
@@ -141,6 +157,6 @@ async def main():
         await teacher.locator('#accept').click()
         await until(lambda: not seen['state']['players'],'clear')
         assert not errors,errors
-        print('PASS: 3D WebGL, teacher spectating, seven viewports, CSV export, clear',flush=True)
+        print('PASS: 3D WebGL, teacher spectating, seven viewports, touch joystick, CSV export, clear',flush=True)
         await browser.close()
 asyncio.run(main())

@@ -14,3 +14,21 @@ console.log(
     BANK.length +
     ' dispatch exercises validated.',
 );
+
+// A release operator can verify an already-live commit from a separate Render build.
+// The production credential stays in Render; ordinary builds run only local checks.
+if (
+  process.env.RENDER_GIT_COMMIT &&
+  process.env.VERIFY_PUBLIC_COMMIT === process.env.RENDER_GIT_COMMIT
+) {
+  const { verifyClassroom } = await import('./verify-classroom.js');
+  await verifyClassroom({
+    teacherKey: process.env.TEACHER_KEY,
+    expectedCommit: process.env.RENDER_GIT_COMMIT,
+  });
+  if (process.env.VERIFY_PUBLIC_BROWSER === 'yes')
+    execFileSync('bash', ['scripts/verify-browser.sh'], {
+      stdio: 'inherit',
+      timeout: 540000,
+    });
+}

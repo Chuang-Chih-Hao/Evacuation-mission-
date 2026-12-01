@@ -1,5 +1,12 @@
 import { randomInt, randomUUID } from 'node:crypto';
-import { BANK, LEVELS, assign, correct, publicTask } from './math.js';
+import {
+  BANK,
+  LEVELS,
+  assign,
+  correct,
+  errorFeedback,
+  publicTask,
+} from './math.js';
 import {
   STATIONS,
   st,
@@ -375,6 +382,17 @@ function grantReward(r, p, s) {
     give(p, reward);
     if (reward === 'pass') closeBridge(r, false);
   } else give(p, 'hint');
+  const outcome =
+    reward === 'resident'
+      ? '居民已加入，護送到撤離中心後按互動。'
+      : reward === 'base'
+        ? '支援完成，已取得團隊補給箱。'
+        : ITEMS[reward]
+          ? '取得' + ITEMS[reward] + '，可在背包使用。'
+          : VEHICLES[reward]
+            ? '已切換到' + VEHICLES[reward][0] + '。'
+            : '指派完成，取得一張提示卡。';
+  p.feedback.msg = outcome;
   if (r.supply > 0 && s === 'depot') {
     give(p, 'fuel');
     give(p, 'time');
@@ -558,6 +576,7 @@ function submit(r, p, input, qid) {
   const q = p.task;
   demand(q && q.qid === qid, '這次任務已更新或已經提交');
   const ok = correct(input, q);
+  const correction = ok ? null : errorFeedback(input, q);
   q.tries++;
   const a = {
     qid: q.qid,
@@ -570,13 +589,14 @@ function submit(r, p, input, qid) {
     first: q.tries === 1,
     unit: q.unit,
     solution: q.steps,
+    mistake: correction?.kind || '',
     expected: q.options ? q.options[q.answer] : q.answer,
     hints: q.hints,
   };
   p.answers.push(a);
   p.feedback = {
     ok,
-    msg: ok ? '調度確認，工作完成' : '再試一次。請核對單位與等待時間。',
+    msg: ok ? '調度確認，工作完成' : correction.advice,
     steps: ok && r.showSteps ? q.steps : '',
   };
   if (!ok) return;
@@ -868,6 +888,10 @@ export function summary(p) {
     rescues: p.rescues,
     help: p.help,
     topics,
+    mistakes: p.answers.reduce((a, v) => {
+      if (v.mistake) a[v.mistake] = (a[v.mistake] || 0) + 1;
+      return a;
+    }, {}),
     focus:
       weakest && weakest[1].right < weakest[1].total
         ? weakest[0]

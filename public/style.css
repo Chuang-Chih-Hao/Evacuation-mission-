@@ -724,3 +724,20 @@ ul {
     padding: 0.25rem 0.5rem;
   }
 }
+
+.pickup {
+  position: absolute;
+  left: 50%;
+  bottom: 4.35rem;
+  translate: -50% 0;
+  max-width: 80%;
+  z-index: 4;
+  pointer-events: none;
+  background: #223e34f2;
+  border: 1px solid #b8d58b;
+  color: #e2efba;
+  border-radius: 7px;
+  padding: 0.4rem 0.75rem;
+  font-weight: 700;
+  font-size: 0.85rem;
+}
