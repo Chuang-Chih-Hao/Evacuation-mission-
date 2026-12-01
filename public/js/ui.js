@@ -84,7 +84,9 @@ export function planTable(plan) {
               x.seats +
               '；預估 ' +
               x.ground +
-              ' 秒；直飛 ' +
+              ' 秒' +
+              (x.walkMetres > 0 ? '（動力用盡後步行約 ' + x.walkMetres + ' m）' : '') +
+              '；直飛 ' +
               x.airM +
               ' m</div>',
           )

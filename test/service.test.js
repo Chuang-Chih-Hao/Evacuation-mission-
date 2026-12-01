@@ -13,8 +13,9 @@ test('Production HTTP routes and health', async (t) => {
     '/student',
     '/js/client.js',
     '/vendor/three.core.js',
+    '/vendor/three.core.min.js',
   ])
     assert.equal((await fetch(url + path)).status, 200);
-  assert.equal((await (await fetch(url + '/health')).json()).version, '1.1.0');
+  assert.equal((await (await fetch(url + '/health')).json()).version, '1.2.0');
   assert.equal((await fetch(url + '/game/math.js')).status, 404);
 });

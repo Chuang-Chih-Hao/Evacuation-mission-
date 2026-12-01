@@ -31,9 +31,13 @@ asset('/style.css', 'text/css', new URL('style.css', root));
 for (const file of readdirSync(new URL('js/', root)))
   if (file.endsWith('.js'))
     asset('/js/' + file, 'text/javascript', new URL('js/' + file, root));
-for (const file of ['three.module.js', 'three.core.js'])
+for (const [path, file] of [
+  ['three.module.js', 'three.module.min.js'],
+  ['three.core.js', 'three.core.min.js'],
+  ['three.core.min.js', 'three.core.min.js'],
+])
   asset(
-    '/vendor/' + file,
+    '/vendor/' + path,
     'text/javascript',
     new URL('./node_modules/three/build/' + file, import.meta.url),
   );

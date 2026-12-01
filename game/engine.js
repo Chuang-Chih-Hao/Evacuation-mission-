@@ -1,3 +1,4 @@
+import { fieldTask } from './field-tasks.js';
 import { randomInt, randomUUID } from 'node:crypto';
 import {
   BANK,
@@ -428,7 +429,12 @@ function interact(r, p, id) {
     if (r.players.every((x) => x.evacuated)) phase(r, 6);
     return;
   }
-  newTask(p, s.id);
+  const local = fieldTask(r, p, s.id, speed);
+  if (local) {
+    p.task = local;
+    p.feedback = null;
+    p.dx = p.dz = 0;
+  } else newTask(p, s.id);
 }
 function finalTask(r, p) {
   demand(r.stage === 5, '最終撤離階段才開放調度');
@@ -439,10 +445,11 @@ function finalTask(r, p) {
       ((r.deadlines || MINUTES.map((n) => n * 60))[6] - r.elapsed) * CLOCK,
     );
     const rows = r.players.map((x) => {
-      const vehicle = x.onboard ? 'van' : x.vehicle;
+      const driver = r.players.find((member) => member.id === x.onboard) || x;
+      const vehicle = driver.vehicle;
       const m = Math.ceil(route(x, SAFE, r.closed, vehicle === 'heli').metres);
-      const v = speed(r, { ...x, vehicle, wait: 0 }),
-        energy = vehicle === 'scooter' ? x.battery : x.fuel;
+      const v = speed(r, { ...driver, wait: 0 });
+      const energy = vehicle === 'scooter' ? driver.battery : driver.fuel;
       const powered = ['car', 'van', 'scooter'].includes(vehicle);
       const seats =
         vehicle === 'van'
@@ -452,10 +459,12 @@ function finalTask(r, p) {
             : vehicle === 'car'
               ? 2
               : 1;
-      const ground =
-        powered && energy < m * 0.12
-          ? Math.ceil(eta(m, 4))
-          : Math.ceil(eta(m, v) + x.wait);
+      const drivenMetres = powered ? Math.min(m, energy / 0.12) : m;
+      const walkMetres = m - drivenMetres;
+      const walkSpeed = speed(r, { ...x, vehicle: 'walk', wait: 0 });
+      const ground = Math.ceil(
+        driver.wait + eta(drivenMetres, v) + eta(walkMetres, walkSpeed),
+      );
       const airM = Math.ceil(dist(x, SAFE) * METRES),
         air = 12 + Math.ceil(eta(airM, 72));
       return {
@@ -464,6 +473,7 @@ function finalTask(r, p) {
         m,
         v: num(v),
         ground,
+        walkMetres: Math.ceil(walkMetres),
         airM,
         air,
         energy: Math.floor(energy),
@@ -922,7 +932,10 @@ export function snapshot(r, viewer, admin = false) {
     generation: r.generation,
     rescues: r.rescues,
     rescueOpen: r.rescueOpen || r.stage >= 4,
-    plan: r.plan,
+    plan: admin || !r.plan ? r.plan : {
+      ...r.plan,
+      rows: r.plan.rows.map(({ air, ...conditions }) => conditions),
+    },
     flight: r.flight || null,
     teacherOnline: r.teacherOnline,
     log: r.log.filter((l) => admin || !l.to || l.to === viewer?.id).slice(-10),

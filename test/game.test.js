@@ -149,6 +149,8 @@ test('Movement units, real/sim clock, pause, storm, events, co-op, final plan an
   for (const p of r.players) {
     student(r, p, { op: 'final' });
     assert.ok(r.plan.flight <= r.plan.window);
+    assert.ok(snapshot(r, p).plan.rows.every((row) => !Object.hasOwn(row, 'air')));
+    assert.equal(snapshot(r, null, true).plan.rows[p.slot].air, p.task.answer);
     for (let i = 0; i < 2; i++)
       student(r, p, { op: 'answer', qid: p.task.qid, value: p.task.answer });
     assert.ok(p.ready);
@@ -183,11 +185,19 @@ test('Four-seat aircraft collects the actual team and lands, within its feasible
   r.auto = false;
   teacher(r, { op: 'phase', value: 5 });
   r.rescues = 1;
+  const [driver, rider] = r.players;
+  Object.assign(driver, { vehicle: 'van', fuel: 5 });
+  Object.assign(rider, { x: driver.x, z: driver.z, onboard: driver.id });
   for (const p of r.players) {
     student(r, p, { op: 'final' });
     while (p.task)
       student(r, p, { op: 'answer', value: p.task.answer, qid: p.task.qid });
   }
+  const [drive, ride] = r.plan.rows;
+  assert.equal(drive.energy, ride.energy);
+  assert.ok(drive.walkMetres > 0);
+  assert.equal(ride.ground, drive.ground);
+  assert.equal(drive.ground, Math.ceil(eta(5 / 0.12, 48) + eta(drive.m - 5 / 0.12, 4)));
   student(r, r.players[0], { op: 'dispatch' });
   const seen = new Set();
   let seconds = 0;
@@ -274,4 +284,20 @@ test('Inventory utilities, signal requests, private difficulty, bridge control, 
   r.storm = 5;
   r.weather = 0;
   assert.equal(snapshot(r, p).players[0].speed, 16.8);
+});
+test('Field estimates use the current road network and freeze their answer while conditions change',()=>{
+ const r=setup(),p=r.players[0];
+ teacher(r,{op:'phase',value:2});const bus=STATIONS.find(v=>v.id==='bus');Object.assign(p,{x:bus.x,z:bus.z});
+ trigger(r,'rain');trigger(r,'delay');student(r,p,{op:'interact',value:'bus'});
+ const q=p.task;assert.match(q.id,/^FIELD-BUS/);assert.equal(q.unit,'秒');
+ const m=Math.ceil(route(p,SAFE,false).metres);
+ assert.equal(q.answer,26+Math.ceil(m/5));assert.ok(!Object.hasOwn(publicTask(q),'answer'));
+ r.weather=r.delay=0;student(r,p,{op:'answer',qid:q.qid,value:q.answer});assert.equal(p.vehicle,'bus');
+ const b=STATIONS.find(v=>v.id==='bridge'),destination=STATIONS.find(v=>v.id==='rescue');
+ Object.assign(p,{x:b.x,z:b.z});teacher(r,{op:'road',value:true});teacher(r,{op:'difficulty',value:2,target:p.id});
+ student(r,p,{op:'interact',value:'bridge'});const bridge=p.task;assert.match(bridge.id,/^FIELD-BRIDGE/);
+ const secs=closed=>Math.ceil(Math.ceil(route(p,destination,closed).metres)/(48/3.6));
+ assert.equal(bridge.answer,secs(true)-secs(false));student(r,p,{op:'answer',qid:bridge.qid,value:bridge.answer});assert.equal(r.closed,false);
+ teacher(r,{op:'road',value:true});student(r,p,{op:'interact',value:'bridge'});assert.ok(!p.task.id.startsWith('FIELD-'));
+ student(r,p,{op:'cancelTask'});p.topic='求時間';student(r,p,{op:'interact',value:'bridge'});assert.equal(p.task.topic,'求時間');
 });
