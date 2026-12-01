@@ -1,1 +1,50 @@
-<!doctype html><html lang="zh-Hant-TW"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/style.css"><title>教師入口｜極速撤離行動</title><main><header><span class="beacon"></span> 島嶼救援指揮中心</header><section><p class="signal">遊戲準備中</p><h1>教師入口</h1><p>救援指揮中心準備中。開放後，老師可在此建立房間。</p><a href="/">返回首頁</a></section><footer>國小六年級數學　／　速率合作任務</footer></main></html>
+<!doctype html>
+<html lang="zh-Hant-TW">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#122f33" />
+    <title>救援指揮中心｜極速撤離行動</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body data-role="teacher">
+    <div id="lobby">
+      <header class="top">
+        <a class="brand" href="/"><i class="brandmark"></i> 霧港島救援中心</a
+        ><a href="/">返回首頁　↗</a>
+      </header>
+      <main class="entry">
+        <section>
+          <p class="eng small">EVACUATION<br />MISSION</p>
+          <h1>救援指揮中心</h1>
+          <p>建立教室，從戰術地圖掌握每位學生的進度。</p>
+        </section>
+        <form id="entryForm">
+          <label
+            >教師授權碼<input
+              id="secret"
+              type="password"
+              autocomplete="current-password"
+              required /></label
+          ><small>授權碼位於本服務 Render 的 TEACHER_KEY 環境變數。</small
+          ><button class="primary" type="submit">建立任務房間　→</button
+          ><output id="loginMsg" aria-live="polite"></output>
+        </form>
+      </main>
+    </div>
+    <main id="game" hidden></main>
+    <div id="toast" role="status" aria-live="polite"></div>
+    <dialog id="confirmBox">
+      <h2 id="confirmTitle"></h2>
+      <p id="confirmText"></p>
+      <div class="actions">
+        <button id="decline">取消</button
+        ><button class="danger" id="accept">確定</button>
+      </div>
+    </dialog>
+    <script type="module" src="/js/client.js"></script>
+  </body>
+</html>

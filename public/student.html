@@ -1,1 +1,64 @@
-<!doctype html><html lang="zh-Hant-TW"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/style.css"><title>學生入口｜極速撤離行動</title><main><header><span class="beacon"></span> 島嶼救援指揮中心</header><section><p class="signal">遊戲準備中</p><h1>學生入口</h1><p>集合區準備中。開放後，請使用老師提供的房間代碼加入。</p><a href="/">返回首頁</a></section><footer>國小六年級數學　／　速率合作任務</footer></main></html>
+<!doctype html>
+<html lang="zh-Hant-TW">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#122f33" />
+    <title>撤離隊員集合區｜極速撤離行動</title>
+    <link rel="stylesheet" href="/style.css" />
+  </head>
+  <body data-role="student">
+    <div id="lobby">
+      <header class="top">
+        <a class="brand" href="/"><i class="brandmark"></i> 霧港島救援中心</a
+        ><a href="/">返回首頁　↗</a>
+      </header>
+      <main class="entry">
+        <section>
+          <p class="eng small">EVACUATION<br />MISSION</p>
+          <h1>撤離隊員集合區</h1>
+          <p>暴風雨正在接近，請在這裡與隊友集合。</p>
+        </section>
+        <form id="entryForm">
+          <label
+            >房間代碼<input
+              id="roomCode"
+              required
+              inputmode="numeric"
+              pattern="[0-9]{6}"
+              maxlength="6"
+              placeholder="老師提供的六位數字" /></label
+          ><label
+            >隊員暱稱<input
+              id="nick"
+              required
+              maxlength="14"
+              placeholder="輸入暱稱即可" /></label
+          ><label
+            >選擇角色<select id="avatar">
+              <option value="0">巡查員・晨光</option>
+              <option value="1">領航員・潮聲</option>
+              <option value="2">補給員・山嵐</option>
+              <option value="3">救援員・南風</option>
+            </select></label
+          ><button class="primary" type="submit">加入小隊　→</button
+          ><output id="loginMsg" aria-live="polite"></output>
+        </form>
+      </main>
+    </div>
+    <main id="game" hidden></main>
+    <div id="toast" role="status" aria-live="polite"></div>
+    <dialog id="confirmBox">
+      <h2 id="confirmTitle"></h2>
+      <p id="confirmText"></p>
+      <div class="actions">
+        <button id="decline">取消</button
+        ><button class="danger" id="accept">確定</button>
+      </div>
+    </dialog>
+    <script type="module" src="/js/client.js"></script>
+  </body>
+</html>

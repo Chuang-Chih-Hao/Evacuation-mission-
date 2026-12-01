@@ -1,0 +1,146 @@
+"""Run against a dedicated test room. Requires Chromium and Python Playwright."""
+import asyncio
+import json
+import os
+from pathlib import Path
+from playwright.async_api import async_playwright
+
+BASE = os.environ.get('GAME_URL', 'http://127.0.0.1:3917').rstrip('/')
+SECRET = os.environ['TEACHER_KEY']
+SHOTS = os.environ.get('SCREENSHOTS')
+
+async def until(check, label, seconds=40):
+    for _ in range(seconds * 5):
+        if check():
+            return
+        await asyncio.sleep(.2)
+    raise AssertionError(label)
+
+async def main():
+    async with async_playwright() as pw:
+        args = ['--no-sandbox', '--enable-unsafe-swiftshader', '--use-angle=swiftshader', '--disable-dev-shm-usage']
+        kwargs = dict(headless=True, executable_path=os.getenv('CHROMIUM_PATH', '/usr/bin/chromium'), args=args)
+        if os.getenv('BROWSER_PROXY'):
+            kwargs['proxy'] = {'server': os.environ['BROWSER_PROXY'], 'bypass': 'localhost,127.0.0.1'}
+        browser = await pw.chromium.launch(**kwargs)
+        sessions, errors = [], []
+        async def client(role, index, viewport):
+            context = await browser.new_context(viewport=viewport, ignore_https_errors=True, reduced_motion='reduce')
+            await context.add_init_script("localStorage.setItem('evac.low','1')")
+            page = await context.new_page()
+            rec = {'state': None, 'events': [], 'role': role}
+            def listen(ws):
+                def frame(raw):
+                    msg = json.loads(raw)
+                    if msg['type'] == 'state':
+                        rec['state'] = msg['state']
+                    elif msg['type'] != 'bank':
+                        rec['events'].append(msg['type'])
+                ws.on('framereceived', frame)
+            page.on('websocket', listen)
+            page.on('pageerror', lambda e: errors.append(str(e)))
+            await page.goto(BASE + '/' + role, wait_until='domcontentloaded', timeout=90000)
+            sessions.append(context)
+            return page, rec
+        teacher, seen = await client('teacher', 0, {'width': 1366, 'height': 768})
+        await teacher.locator('#secret').fill(SECRET)
+        await teacher.locator('#entryForm button').click()
+        await teacher.locator('#code').wait_for(timeout=60000)
+        code = await teacher.locator('#code').inner_text()
+        async def join(i):
+            p, rec = await client('student', i, {'width': 860, 'height': 540})
+            await p.locator('#roomCode').fill(code)
+            await p.locator('#nick').fill('測試隊員'+str(i+1))
+            await p.locator('#avatar').select_option(str(i))
+            await p.locator('#entryForm button').click()
+            await p.locator('#stage').wait_for(timeout=45000)
+            return p, rec
+        pupils = await asyncio.gather(*(join(i) for i in range(4)))
+        await until(lambda: seen['state'] and len(seen['state']['players'])==4,'four players')
+        fifth, _ = await client('student', 4, {'width': 390,'height': 844})
+        await fifth.locator('#roomCode').fill(code)
+        await fifth.locator('#nick').fill('第五位')
+        await fifth.locator('#entryForm button').click()
+        await fifth.get_by_text('房間已有四名隊員',exact=True).first.wait_for()
+        await fifth.context.close()
+        print('PASS: one teacher and four isolated browsers, fifth rejected',flush=True)
+        await teacher.locator('[data-op=start]').click()
+        await until(lambda: seen['state']['status']=='playing','start')
+        page, one = pupils[0]
+        p = next(v for v in seen['state']['players'] if v['name']=='測試隊員1')
+        def current():
+            return next(v for v in seen['state']['players'] if v['id']==p['id'])
+        await teacher.locator('[data-p="'+p['id']+'"]').click()
+        await page.locator('#interact').click()
+        await page.locator('#answerForm').wait_for()
+        await until(lambda: current()['task'] is not None,'teacher sees question')
+        q = current()['task']
+        own = next(v for v in one['state']['players'] if v['id']==p['id'])
+        assert 'answer' not in own['task']
+        await page.locator('#answer').fill('99999')
+        await page.locator('#answerForm button[type=submit]').click()
+        await until(lambda: len(current()['answers'])>0,'wrong answer observed')
+        await page.locator('[data-act=hint]').click()
+        await until(lambda: current()['task']['hints']>0,'hint observed')
+        await page.locator('#drawerBody .hintbox').wait_for()
+        await page.locator('#answer').fill(str(q['answer']))
+        await page.locator('#answerForm button[type=submit]').click()
+        await until(lambda: current()['done']==1,'correct and reward observed')
+        await page.locator('#backField').click()
+        await teacher.locator('#item').select_option('bikeKey')
+        before=current()['items'].get('bikeKey',0)
+        await teacher.locator('[data-op=give]').click()
+        await until(lambda: current()['items'].get('bikeKey',0)==before+1,'gift')
+        await page.locator('[data-panel=bag]').click()
+        await page.locator('[data-item=bikeKey]').click()
+        await until(lambda: current()['vehicle']=='bike','bicycle use')
+        await page.locator('#close').click()
+        x,z=current()['x'],current()['z']
+        await page.keyboard.down('ArrowRight')
+        try:
+            await until(lambda: abs(current()['x']-x)+abs(current()['z']-z)>1,'movement')
+        finally:
+            await page.keyboard.up('ArrowRight')
+        await until(lambda: any(abs(v['x']-x)+abs(v['z']-z)>1 for v in pupils[1][1]['state']['players'] if v['id']==p['id']),'peer sync')
+        await teacher.locator('[data-op=pause]').click()
+        await until(lambda: one['state']['status']=='paused','class pause')
+        elapsed=one['state']['elapsed']
+        await asyncio.sleep(.8)
+        assert one['state']['elapsed']==elapsed
+        await page.reload(wait_until='domcontentloaded')
+        await page.locator('#stage').wait_for()
+        await until(lambda: current()['online'],'reconnect')
+        assert current()['done']==1 and current()['vehicle']=='bike' and len(seen['state']['players'])==4
+        print('PASS: tasks, retries, hints, server rewards, movement, pause, reconnect',flush=True)
+        await teacher.locator('[data-op=resume]').click()
+        await teacher.locator('#switchView').click()
+        await teacher.locator('#watch').wait_for()
+        assert await teacher.locator('#watch').evaluate("c=>!!c.getContext('webgl2')")
+        assert await page.locator('#world').evaluate("c=>!!c.getContext('webgl2')")
+        if SHOTS:
+            Path(SHOTS).mkdir(parents=True,exist_ok=True)
+            await page.screenshot(path=SHOTS+'/field.png')
+            await teacher.screenshot(path=SHOTS+'/teacher.png')
+        for w,h in [(1920,1080),(1366,768),(1280,720),(1024,768),(768,1024),(390,844),(844,390)]:
+            await page.set_viewport_size({'width':w,'height':h})
+            await page.wait_for_timeout(140)
+            assert await page.evaluate("document.documentElement.scrollWidth <= innerWidth+2")
+            assert await page.locator('#interact').is_visible()
+            bounds=await page.locator('#interact').bounding_box()
+            assert bounds['x']>=0 and bounds['y']+bounds['height']<=h+1
+        await teacher.set_viewport_size({'width':390,'height':844})
+        assert await teacher.evaluate("document.documentElement.scrollWidth <= innerWidth+2")
+        await teacher.set_viewport_size({'width':1366,'height':768})
+        await teacher.locator('#switchView').click()
+        await teacher.get_by_text('學習紀錄與房間管理',exact=True).click()
+        async with teacher.expect_download() as dl:
+            await teacher.locator('[data-op=csv]').click()
+        downloaded=await dl.value
+        assert '學習紀錄' in downloaded.suggested_filename
+        await teacher.locator('[data-op=clear]').click()
+        await teacher.locator('#accept').click()
+        await until(lambda: not seen['state']['players'],'clear')
+        assert not errors,errors
+        print('PASS: 3D WebGL, teacher spectating, seven viewports, CSV export, clear',flush=True)
+        await browser.close()
+asyncio.run(main())

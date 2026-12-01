@@ -1,18 +1,34 @@
 # Evacuation Mission｜極速撤離行動
 
-國小六年級「速率」多人合作遊戲。第一階段提供固定入口與網站健康檢查，教師開房及學生連線尚在準備中。
+繁體中文的國小六年級速率合作遊戲。四位學生從霧港島的不同街區出發，探索 3D 城市、取得交通工具、護送居民，在指揮官帶領下共同撤離。
 
-| 路徑 | 用途 |
+**[正式遊戲](https://evacuation-mission.onrender.com)　·　[教師指揮中心](https://evacuation-mission.onrender.com/teacher)　·　[學生集合區](https://evacuation-mission.onrender.com/student)　·　[健康檢查](https://evacuation-mission.onrender.com/health)**
+
+## 開課
+
+1. 教師在 [Render 環境變數](https://dashboard.render.com/web/srv-dc7eb6nlot8c739cqb30/env) 查看 TEACHER_KEY。前往教師入口輸入授權碼並建立房間。
+2. 分享畫面上的學生加入連結。四名學生以暱稱、角色和六位房碼加入。四人到齊後，教師按「開始任務」。
+3. 學生用 WASD／方向鍵移動、拖曳轉視角、E 互動。觸控用虛擬搖桿。老師可切換階段、暫停、觀戰、發放資源、調整難度、派題、協助解卡。
+4. 全隊至少護送一位居民，且每位學生完成最終調度，才能共同撤離。課末匯出學習紀錄。
+
+| 文件 | 內容 |
 |---|---|
-| `/` | 課堂簡報連結入口 |
-| `/teacher` | 教師入口與開放狀態 |
-| `/student` | 學生入口與開放狀態 |
-| `/health` | 回傳服務狀態、版本及部署 commit |
+| [教室手冊](docs/classroom.md) | 七階段的 40 分鐘帶課腳本、玩家操作、指揮台與差異化教學 |
+| [題庫](docs/question-bank.md) | 144 題的類型、難度、出題規則、評量口徑 |
+| [遊戲研究](docs/game-research.md) | 開發商來源、可借鑑機制與課堂取捨 |
+| [Game Design Document](docs/game-design.md) | 核心循環、霧港島、時間與合作勝負 |
+| [技術架構](docs/architecture.md) | 伺服器權威、數值比例、資料、持久化與部署 |
+| [測試報告](docs/test-report.md) | 自動化驗收、正式環境實測與限制 |
 
-## 執行與測試
+## 開發、驗證及更新
 
-使用 Node.js 22 以上版本，執行 `npm ci`、`npm test`、`npm run build`，再執行 `npm start`。本機預設 http://localhost:3000。服務監聽 `0.0.0.0` 並讀取 `PORT`。
+使用 Node.js 22 以上版本，執行 npm ci、npm run build 及 npm test。啟動前在本機環境設定私有 TEACHER_KEY，再執行 npm start。預設本機網址為 http://localhost:3000，PORT 可覆寫。前端使用同源提供的 Three.js，瀏覽器需支援 WebGL 2。音效預設關閉。
 
-## 部署
+瀏覽器測試腳本使用 Python Playwright 與 Chromium，環境變數 GAME_URL、TEACHER_KEY、CHROMIUM_PATH 可設定目標。用新建立的測試房間執行 python scripts/browser-smoke.py。測試結束會清除該測試房間。
 
-Render 使用同一個免費 Node Web Service，來源為本儲存庫的 main 分支。設定收錄於 render.yaml。後續版本更新沿用同一服務，簡報網址可持續使用。
+更新 main 後會自動部署至相同的免費 Render Web Service。正式免費方案未配置持久磁碟，服務重啟可能遺失房間；請避開上課時段更新，課末先匯出 CSV。瀏覽器一般斷線／重新整理可恢復同一場仍存在的房間。WEB 版本不收集攝影機、麥克風或桌面影像。
+
+## 版本
+
+- 0.1 提供固定公開網址、準備中狀態、教師與學生入口及 /health。
+- 1.0 加入四人權威同步、立體城市、八種步行與搭乘方式、十二種道具、動態圈域、居民護送、全隊接駁、教師控制及學習歷程。

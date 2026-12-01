@@ -1,0 +1,202 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  BANK,
+  correct,
+  parseAnswer,
+  assign,
+  publicTask,
+} from '../game/math.js';
+import {
+  roomNew,
+  playerNew,
+  student,
+  teacher,
+  tick,
+  snapshot,
+  trigger,
+} from '../game/engine.js';
+import {
+  STATIONS,
+  START,
+  SAFE,
+  route,
+  eta,
+  passable,
+  traverse,
+  METRES,
+  CLOCK,
+  dist,
+  buildings,
+} from '../public/js/world.js';
+import { csv } from '../server.js';
+const setup = (n = 4) => {
+  const r = roomNew('123456');
+  for (let i = 0; i < n; i++) playerNew(r, '隊員' + i, i).online = true;
+  teacher(r, { op: 'start' });
+  return r;
+};
+test('144 unique exercises, reverse checks, topic coverage, independent answer oracle and input units', () => {
+  assert.equal(new Set(BANK.map((x) => x.text)).size, 144);
+  const oracle = [
+    (k) => 2 * (3 + k),
+    (k) => 2 * k,
+    (k) => 10 * k,
+    (k) => (k + 2) * 3.6,
+    (k) => 6 * k,
+    (k) => 1000 * k,
+    (k) => 48 + k * 5,
+    (k) => 30 * k,
+    (k) => 4 * k + 2,
+    (k) => 10 * k + 6,
+    (k) => k + 6,
+    (k) => 6 * k,
+    (k) => 15 * k + 2,
+    (k) => 6,
+    (k) => 24,
+    (k) => (k % 2 === 0 ? 2 : 1),
+    (k) => 2 * k + 4,
+    (k) => 3 * (12 - k),
+  ];
+  for (const q of BANK) {
+    const [i, k] = q.id.slice(1).split('-').map(Number);
+    assert.ok(Math.abs(q.answer - oracle[i - 1](k)) < 1e-6);
+    assert.ok(correct(String(q.answer), q));
+    assert.ok(!correct(String(q.answer + 1), q));
+  }
+  const q = { unit: '分鐘', answer: 0.5 };
+  for (const a of ['1/2', '０．５分鐘', '0.50 min']) assert.ok(correct(a, q));
+  for (const a of ['1/0', '0.5 公里', '', null, 'Infinity', '-1', '1e2'])
+    assert.ok(!Number.isFinite(parseAnswer(a, q)));
+  const p = setup().players[0];
+  const ids = new Set();
+  for (let i = 0; i < 12; i++) ids.add(assign(p, 'base', 1).id);
+  assert.equal(ids.size, 12);
+});
+test('Every station and spawn has a walkable way to the centre with either bridge state', () => {
+  for (const closed of [true, false])
+    for (const p of [...STATIONS, ...START]) {
+      const path = route(p, SAFE, closed);
+      assert.ok(Number.isFinite(path.metres));
+      for (let i = 1; i < path.points.length; i++) {
+        const a = path.points[i - 1],
+          b = path.points[i],
+          n = Math.max(1, Math.ceil(dist(a, b) * 2));
+        for (let j = 0; j <= n; j++)
+          assert.ok(
+            passable(
+              a.x + ((b.x - a.x) * j) / n,
+              a.z + ((b.z - a.z) * j) / n,
+              closed,
+            ),
+          );
+      }
+    }
+  const p = { x: 0, z: 6 };
+  traverse(p, 0, 28, true);
+  assert.ok(p.z <= 9);
+  const b = buildings[0],
+    w = { x: b.x - b.w / 2 - 2, z: b.z };
+  traverse(w, b.w + 8, 0, false);
+  assert.ok(w.x < b.x - b.w / 2);
+  const edge = { x: 65, z: 60 };
+  traverse(edge, 99, 0, false);
+  assert.ok(edge.x <= 66);
+});
+test('Movement units, real/sim clock, pause, storm, events, co-op, final plan and records', () => {
+  const r = setup(),
+    [a, b] = r.players;
+  Object.assign(a, { x: 0, z: -40 });
+  student(r, a, { op: 'move', dx: 0, dz: 1 });
+  const z = a.z;
+  tick(r, 0.4);
+  assert.ok(Math.abs((a.z - z) * METRES - (4 / 3.6) * CLOCK * 0.4) < 1e-8);
+  assert.equal(eta(1000, 4), 900);
+  teacher(r, { op: 'pause' });
+  const time = r.elapsed;
+  tick(r, 1);
+  assert.equal(time, r.elapsed);
+  teacher(r, { op: 'resume' });
+  trigger(r, 'rain');
+  assert.equal(snapshot(r, a).players[0].speed, 3);
+  trigger(r, 'storm');
+  const radius = r.storm;
+  tick(r, 0.2);
+  assert.ok(r.storm < radius);
+  teacher(r, { op: 'give', target: a.id, value: 'fuel' });
+  Object.assign(b, { x: a.x, z: a.z });
+  student(r, a, { op: 'trade', target: b.id, value: 'fuel' });
+  assert.equal(b.items.fuel, 1);
+  teacher(r, { op: 'unlock', target: a.id, value: 'van' });
+  student(r, a, { op: 'vehicle', value: 'van' });
+  student(r, b, { op: 'ride', target: a.id });
+  tick(r, 0.1);
+  assert.equal(b.x, a.x);
+  teacher(r, { op: 'phase', value: 4 });
+  Object.assign(a, STATIONS.find((s) => s.id === 'npc') && { x: 61, z: 32 });
+  teacher(r, { op: 'give', target: a.id, value: 'gear' });
+  student(r, a, { op: 'interact', value: 'npc' });
+  assert.ok(!Object.hasOwn(publicTask(a.task), 'answer'));
+  student(r, a, { op: 'answer', qid: a.task.qid, value: '9999' });
+  assert.ok(a.task);
+  student(r, a, { op: 'hint' });
+  student(r, a, { op: 'answer', qid: a.task.qid, value: a.task.answer });
+  assert.ok(a.carry);
+  Object.assign(a, SAFE);
+  student(r, a, { op: 'interact', value: 'base' });
+  assert.equal(r.rescues, 1);
+  teacher(r, { op: 'phase', value: 5 });
+  for (const p of r.players) {
+    student(r, p, { op: 'final' });
+    assert.ok(r.plan.flight <= r.plan.window);
+    for (let i = 0; i < 2; i++)
+      student(r, p, { op: 'answer', qid: p.task.qid, value: p.task.answer });
+    assert.ok(p.ready);
+  }
+  for (const p of r.players) {
+    Object.assign(p, SAFE);
+    student(r, p, { op: 'interact', value: 'base' });
+  }
+  assert.ok(r.players.every((x) => x.evacuated));
+  assert.equal(r.status, 'ended');
+  assert.match(csv(r), /來|居民/);
+});
+test('Clock traverses all seven phases in 40 minutes; extension shifts deadlines and retains scalable ETA', () => {
+  const r = setup();
+  r.auto = false;
+  const seen = new Set([r.stage]);
+  for (let i = 0; i < 2400; i++) {
+    tick(r, 1);
+    seen.add(r.stage);
+  }
+  assert.deepEqual([...seen], [0, 1, 2, 3, 4, 5, 6]);
+  assert.equal(r.status, 'ended');
+  assert.equal(r.elapsed, 2400);
+  const s = setup();
+  teacher(s, { op: 'time', value: 120 });
+  for (let i = 0; i < 301; i++) tick(s, 1);
+  assert.equal(s.stage, 0);
+  assert.equal(s.duration, 2520);
+});
+test('Four-seat aircraft collects the actual team and lands, within its feasible window', () => {
+  const r = setup();
+  r.auto = false;
+  teacher(r, { op: 'phase', value: 5 });
+  r.rescues = 1;
+  for (const p of r.players) {
+    student(r, p, { op: 'final' });
+    while (p.task)
+      student(r, p, { op: 'answer', value: p.task.answer, qid: p.task.qid });
+  }
+  student(r, r.players[0], { op: 'dispatch' });
+  const seen = new Set();
+  let seconds = 0;
+  for (; seconds < 90 && r.flight; seconds += 0.1) {
+    tick(r, 0.1);
+    for (const id of r.flight?.onboard || []) seen.add(id);
+  }
+  assert.equal(seen.size, 4);
+  assert.equal(r.status, 'ended');
+  assert.ok(seconds * CLOCK < r.plan.window);
+  assert.ok(r.players.every((p) => p.evacuated && dist(p, SAFE) === 0));
+});
