@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: evacuation-mission
+    runtime: node
+    repo: https://github.com/Chuang-Chih-Hao/Evacuation-mission-
+    branch: main
+    region: singapore
+    plan: free
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /health
+    autoDeployTrigger: commit
