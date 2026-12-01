@@ -42,3 +42,5 @@ Node HTTP 服務提供靜態資源及 /health，ws 接手同源 /live WebSocket�
 ## 公開站回測
 
 維護者可在某個 commit 已上線後，把 Render 環境變數 VERIFY_PUBLIC_COMMIT 設為該 commit 的完整 SHA。以相同 commit 再建置時，驗證程式先比對公開 /health，再透過公開 WSS 用獨立測試房間驗證師生連線、權限、答題、移動、重連與 CSV。它會清除自己建立的隊員並在 Build Logs 留下 CLASSROOM_VERIFY_OK。後續不同 commit 的一般建置會跳過這項回測。
+
+跨網路驗收可將 VERIFY_PUBLIC_BROWSER 設為 distributed。Render 建置端只開教師瀏覽器並印出一次性測試房碼。另一台測試機以 QA_PUBLIC_ROOM 設定該房碼、CHROMIUM_PATH 指向 Chromium，執行 python scripts/public-classroom.py 即會開四個獨立學生瀏覽器。學生機只取得測試房碼，教師授權碼留在 Render。測試後自動清除測試名冊。

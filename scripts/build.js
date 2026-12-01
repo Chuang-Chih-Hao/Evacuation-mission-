@@ -26,7 +26,7 @@ if (
     teacherKey: process.env.TEACHER_KEY,
     expectedCommit: process.env.RENDER_GIT_COMMIT,
   });
-  if (process.env.VERIFY_PUBLIC_BROWSER === 'yes')
+  if (['yes','distributed'].includes(process.env.VERIFY_PUBLIC_BROWSER))
     execFileSync('bash', ['scripts/verify-browser.sh'], {
       stdio: 'inherit',
       timeout: 540000,

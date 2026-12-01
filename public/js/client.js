@@ -140,4 +140,5 @@ $('entryForm').onsubmit = (e) => {
   if (ws?.readyState === 1) ws.send(JSON.stringify(entry));
   else connect();
 };
+$('entryForm').querySelector('button').disabled = false;
 if (session) connect();

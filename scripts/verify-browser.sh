@@ -13,4 +13,8 @@ if [[ -z "${CHROMIUM_PATH:-}" ]]; then
   export CHROMIUM_PATH="$sandbox_dir/chrome-headless-shell-linux64/chrome-headless-shell"
 fi
 export GAME_URL=https://evacuation-mission.onrender.com
-"$sandbox_dir/py/bin/python" scripts/browser-smoke.py
+if [[ "${VERIFY_PUBLIC_BROWSER:-}" == "distributed" ]]; then
+  "$sandbox_dir/py/bin/python" scripts/public-classroom.py
+else
+  "$sandbox_dir/py/bin/python" scripts/browser-smoke.py
+fi
