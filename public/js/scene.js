@@ -436,8 +436,11 @@ export function makeScene(
   const dirVec = new T.Vector3();
   function render(now) {
     frame = requestAnimationFrame(render);
-    const dt = Math.min(0.1, (now - prev) / 1000);
-    if (lowQ && dt < 0.033) return;
+    const sinceFrame = (now-prev)/1000;
+    const resting = state && ['lobby','paused','ended'].includes(state.status);
+    const minFrame = document.hidden ? 0.5 : resting && lowQ ? 0.12 : lowQ ? 0.04 : 0;
+    if (sinceFrame < minFrame) return;
+    const dt = Math.min(0.1, sinceFrame);
     prev = now;
     const w = canvas.clientWidth,
       h = canvas.clientHeight;

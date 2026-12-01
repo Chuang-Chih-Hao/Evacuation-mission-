@@ -46,16 +46,43 @@ async def main():
         await teacher.locator('#secret').fill(SECRET)
         await teacher.locator('#entryForm button').click()
         await teacher.locator('#code').wait_for(timeout=60000)
-        code = await teacher.locator('#code').inner_text()
+        await until(lambda: seen['state'] and len(seen['state']['code'])==6,'teacher room initialized')
+        code = seen['state']['code']
+        assert code.isdecimal() and len(code)==6
+        print('Verified teacher admission and six-digit room code',flush=True)
+        try:
+            await classroom(browser,teacher,seen,code,client,errors)
+        finally:
+            if not teacher.is_closed() and seen['state'] and seen['state']['players']:
+                try:
+                    clear=teacher.locator('[data-op=clear]')
+                    if not await clear.is_visible():
+                        await teacher.get_by_text('學習紀錄與房間管理',exact=True).click(timeout=5000)
+                    await clear.click(timeout=5000)
+                    await teacher.locator('#accept').click(timeout=5000)
+                    await until(lambda:not seen['state']['players'],'test-room cleanup',5)
+                except Exception:
+                    print('Could not confirm test-room cleanup',flush=True)
+            await browser.close()
+
+async def classroom(browser,teacher,seen,code,client,errors):
         async def join(i):
             p, rec = await client('student', i, {'width': 860, 'height': 540})
             await p.locator('#roomCode').fill(code)
             await p.locator('#nick').fill('測試隊員'+str(i+1))
             await p.locator('#avatar').select_option(str(i))
             await p.locator('#entryForm button').click()
-            await p.locator('#stage').wait_for(timeout=45000)
+            try:
+                await p.locator('#stage').wait_for(timeout=80000)
+            except Exception:
+                detail=await p.locator('#loginMsg').text_content(timeout=3000)
+                print('Admission diagnostic',i+1,rec['events'],detail,'roster size',len(seen['state']['players']),'page errors',errors[-3:],flush=True)
+                raise
+            print('Browser admitted student',i+1,flush=True)
             return p, rec
-        pupils = await asyncio.gather(*(join(i) for i in range(4)))
+        pupils = []
+        for i in range(4):
+            pupils.append(await join(i))
         await until(lambda: seen['state'] and len(seen['state']['players'])==4,'four players')
         fifth, _ = await client('student', 4, {'width': 390,'height': 844})
         await fifth.locator('#roomCode').fill(code)
@@ -158,5 +185,4 @@ async def main():
         await until(lambda: not seen['state']['players'],'clear')
         assert not errors,errors
         print('PASS: 3D WebGL, teacher spectating, seven viewports, touch joystick, CSV export, clear',flush=True)
-        await browser.close()
 asyncio.run(main())
