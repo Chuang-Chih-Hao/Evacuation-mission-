@@ -3,7 +3,7 @@ import asyncio
 import json
 import os
 from pathlib import Path
-from playwright.async_api import async_playwright
+from playwright.async_api import async_playwright, expect
 
 BASE = os.environ.get('GAME_URL', 'http://127.0.0.1:3917').rstrip('/')
 SECRET = os.environ['TEACHER_KEY']
@@ -182,6 +182,39 @@ async def classroom(browser,teacher,seen,code,client,errors):
         assert await teacher.evaluate("document.documentElement.scrollWidth <= innerWidth+2")
         await teacher.set_viewport_size({'width':1366,'height':768})
         await teacher.locator('#switchView').click()
+        # A teacher publishes once for everyone. The student sees only the active radio report.
+        assert not await page.locator('#ev, [data-op=event], [data-act=dispatch], #dest').count()
+        await touch.locator('[data-panel=team]').click()
+        assert not await touch.locator('[data-act=dispatch]').count()
+        await touch.locator('#close').click()
+        for kind in ('rain','bridge','delay','supply','fault','npc','storm'):
+            await teacher.locator('#ev').select_option(kind)
+            await teacher.locator('[data-op=event]').click()
+            await until(lambda:(one['state'].get('incident') or {}).get('kind')==kind,'radio broadcast '+kind)
+            brief = one['state']['incident']
+            await expect(page.locator('#interact')).to_have_text('回報事件 E')
+            assert brief['impact'] in await page.locator('#instruction').inner_text()
+            if kind == 'bridge':
+                await page.reload(wait_until='domcontentloaded')
+                await expect(page.locator('#interact')).to_have_text('回報事件 E')
+            await page.locator('#interact').click()
+            await page.locator('#answerForm').wait_for()
+            await until(lambda: (current().get('task') or {}).get('incidentId')==brief['id'],'teacher sees report')
+            assert brief['purpose'] in await page.locator('.task-purpose').text_content()
+            assert brief['reward'] in await page.locator('.task-purpose').text_content()
+            task=current()['task']
+            if kind == 'rain':
+                await page.locator('#answer').fill('99999')
+                await page.locator('#answerForm button[type=submit]').click()
+                await until(lambda:current()['task']['tries']==1,'radio retry')
+            await page.locator('#answer').fill(str(task['answer']))
+            await page.locator('#answerForm button[type=submit]').click()
+            await until(lambda:current()['reportDone'],'accepted event '+kind)
+            await page.locator('#backField').wait_for()
+            assert brief['next'] in await page.locator('#drawerBody').inner_text()
+            await expect(teacher.locator('#eventStatus')).to_contain_text('1／4')
+            await page.locator('#backField').click()
+        print('PASS: teacher-only selection, all seven radio missions, retry, reconnect, rewards and teacher progress',flush=True)
         await teacher.get_by_text('學習紀錄與房間管理',exact=True).click()
         async with teacher.expect_download() as dl:
             await teacher.locator('[data-op=csv]').click()

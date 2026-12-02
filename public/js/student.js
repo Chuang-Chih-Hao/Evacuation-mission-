@@ -20,12 +20,30 @@ import {
   report,
   planTable,
 } from './ui.js';
+const stationBrief = {
+  track: '教練需要確認你的速率估算。答對即可解鎖跑步，縮短趕路時間。',
+  bike: '單車驛站要確認騎車路線。答對領腳踏車鑰匙，再到背包點鑰匙騎車。',
+  garage: '車庫要確認出車計畫。答對領汽車鑰匙，再到背包點鑰匙開車。',
+  power: '轉運站要核對行程。答對即可改騎電動滑板車。',
+  bus: '站務員需要你的班次估算。答對取得搭乘資格，候車結束就能開動。',
+  depot: '補給站要確認物資行程。答對領補給箱，打開背包即可拆箱。',
+  fuel: '加油站要確認補給行程。答對可領燃料桶，在背包使用即可加滿燃料。',
+  bridge: '橋管員要確認救援路線。答對取得通行證，若橋仍封閉也會恢復通行。',
+  workshop: '維修所要確認支援行程。答對領維修工具，能在背包修復載具。',
+  rescue: '救援站要核對接應計畫。答對領救援裝備，接著到燈塔找居民。',
+  npc: '居民需要確認護送計畫。答對就能接上居民，再送回撤離中心。',
+  base: '指揮中心正在調度物資。答對領補給箱，有隊友時也會送出燃料。',
+  teacher: '老師指派你練習這個速率判斷。答對後老師會收到紀錄，你會取得提示卡。',
+  final: '指揮中心要安排全隊撤離。先算接駁時間，再比較路線；全員回報後老師才能派機。',
+};
+function taskPurpose(q) {
+  return q.incidentId ? q.purpose + q.reward : stationBrief[q.station];
+}
 export function studentUI(game, send, identity, leave, motion) {
   let state,
     me,
     world = null,
     goal = null,
-    manual = '',
     panel = '',
     sig = '',
     previousTask = '',
@@ -90,8 +108,7 @@ export function studentUI(game, send, identity, leave, motion) {
   }
   function nextGoal() {
     if (me.carry) return st('base');
-    if (manual) return st(manual);
-    if (state.stage >= 4 && !state.rescues && !me.evacuated)
+    if (state.rescueOpen && !state.rescues && !me.evacuated)
       return st(me.items.gear ? 'npc' : 'rescue');
     if (me.ready) return st('base');
     if (me.done < 1) return nearest();
@@ -107,12 +124,16 @@ export function studentUI(game, send, identity, leave, motion) {
     if (p && state) renderPanel(true);
   }
   function doInteract() {
-    if (!me || state.status !== 'playing') {
+    if (!me || me.frozen || state.status !== 'playing') {
       toast('等待指揮官開始或恢復任務');
       return;
     }
     if (me.task) {
       setPanel('task');
+      return;
+    }
+    if (state.incident && !me.reportDone && !me.evacuated && !state.flight) {
+      send('reportIncident', { value: state.incident.id });
       return;
     }
     if (state.stage === 5 && !me.ready) {
@@ -131,7 +152,7 @@ export function studentUI(game, send, identity, leave, motion) {
     if (!panel || !me) return;
     const body = $('drawerBody'),
       q = me.task;
-    const signature = JSON.stringify([
+    const signature = panel === 'task' ? JSON.stringify([q?.qid, q?.tries, q?.hints, q?.steps, me.feedback]) : JSON.stringify([
       panel,
       me.id,
       q?.qid,
@@ -159,7 +180,8 @@ export function studentUI(game, send, identity, leave, motion) {
         x.vehicle,
         x.done,
       ]),
-      manual,
+      state.incident?.id,
+      me.reportDone,
       silent,
       reduced,
       preset,
@@ -201,7 +223,7 @@ export function studentUI(game, send, identity, leave, motion) {
         esc(q.goal) +
         ' · ' +
         esc(q.topic) +
-        '</p><p class="question">' +
+        '</p><p class="task-purpose">' + esc(taskPurpose(q)) + '</p><p class="question">' +
         esc(q.text) +
         '</p>' +
         planTable(q.station === 'final' ? state.plan : null) +
@@ -225,7 +247,7 @@ export function studentUI(game, send, identity, leave, motion) {
         (me.feedback && !me.feedback.ok ? esc(me.feedback.msg) : '') +
         '</p><p>' +
         esc(q.steps || '') +
-        '</p><button data-act="cancelTask">放回任務</button>';
+        '</p><button data-act="cancelTask">' + (q.incidentId ? '稍後回報' : '放回任務') + '</button>';
       if ($('answer')) {
         $('answer').value = draft;
         $('answer').oninput = (e) => (draft = e.target.value);
@@ -283,7 +305,7 @@ export function studentUI(game, send, identity, leave, motion) {
           '</select></label><div class="actions"><button id="trade">交付道具</button><button id="ride">搭乘隊友救援車</button>' +
           (me.onboard ? '<button data-act="passengerOff">下車</button>' : '') +
           '</div></section>'
-        : '<p>單人任務：到河畔救援站領取裝備，接回一位居民。完成路線回報後即可自行撤離或呼叫接駁機。</p>';
+        : '<p>單人任務：到河畔救援站領取裝備，接回一位居民。完成路線回報後可到中心撤離，或等待老師派接駁機。</p>';
       body.innerHTML =
         state.players
           .map(
@@ -304,25 +326,13 @@ export function studentUI(game, send, identity, leave, motion) {
         (peers.length ? '<button data-act="support">向隊友求援</button>' : '') +
         '</div>' +
         nearbyActions +
-        (state.stage === 5
-          ? '<button class="primary" data-act="dispatch">呼叫全隊四座接駁機</button>'
-          : '') +
+        (state.incident ? '<section><h3>指揮中心通報 · ' + esc(state.incident.title) +
+          '</h3><p>' + esc(state.incident.impact) + '</p><p>' + esc(me.reportDone ? state.incident.next :
+          state.incident.purpose + state.incident.reward) + '</p></section>' : '') +
         planTable(state.plan);
     } else if (panel === 'map') {
       body.innerHTML =
-        '<canvas id="bigMap" class="mapLarge"></canvas><p>箭頭是隊員，虛線是可通行路線；地圖上方為北。</p><label>導航目標<select id="dest">' +
-        options([
-          ['', '自動選擇任務'],
-          ...STATIONS.map((s) => [s.id, s.name]),
-        ]) +
-        '</select></label><p id="mapInfo"></p>';
-      $('dest').value = manual;
-      $('dest').onchange = () => {
-        manual = $('dest').value;
-        goal = nextGoal();
-        sig = '';
-        renderPanel();
-      };
+        '<canvas id="bigMap" class="mapLarge"></canvas><p>箭頭是隊員，虛線是通往目前目標的路線；地圖上方為北。</p><p id="mapInfo"></p>';
       drawMap($('bigMap'), state, me.id, goal, true, motion, performance.now(), preset);
       $('mapInfo').textContent =
         '目前指向 ' +
@@ -370,6 +380,7 @@ export function studentUI(game, send, identity, leave, motion) {
       return;
     }
     if (b.dataset.act) {
+      if (b.dataset.act === 'cancelTask') setPanel('');
       send(b.dataset.act);
       return;
     }
@@ -540,16 +551,23 @@ export function studentUI(game, send, identity, leave, motion) {
   setInterval(sendInput, 100);
   return {
     update(s) {
+      const previousIncident = state?.incident?.id;
+      const previousWasReport = !!me?.task?.incidentId;
       state = s;
       me = s.players.find((p) => p.id === identity);
       if (!me) return;
       if (seenGen !== -1 && s.generation !== seenGen) {
-        manual = '';
         setPanel('');
         lastLog = -1;
         previousTask = '';
       }
       seenGen = s.generation;
+      const newIncident = s.incident && s.incident.id !== previousIncident;
+      if (newIncident && previousWasReport && !me.task && panel === 'task') setPanel('');
+      if (newIncident && !me.reportDone && s.status === 'playing') {
+        toast('老師發布「' + s.incident.title + '」：' + (me.task ? '完成手中題目後回報。' : '按「回報事件」查看任務。'));
+        sound();
+      }
       if (previousInventory && s.status === 'playing') {
         const gains = Object.entries(me.items).filter(
           ([id, n]) => n > (previousInventory[id] || 0),
@@ -611,7 +629,7 @@ export function studentUI(game, send, identity, leave, motion) {
               : s.stage === 5 && me.ready && !s.rescues
                 ? '先接回一位居民並送到撤離中心，再啟動接駁。'
               : s.stage === 5 && me.ready
-                ? '開啟小隊呼叫接駁機，或依路線自行到中心互動。'
+                ? '等待老師派接駁機，或依路線到撤離中心按互動。'
                 : me.evacuated
                   ? '你已撤離，可在小隊頻道協助規劃或贈送物資。'
                   : me.task
@@ -619,6 +637,20 @@ export function studentUI(game, send, identity, leave, motion) {
                     : s.stage === 5 && !me.ready
                       ? '按「最終調度」，比較地面與空中方案。'
                       : '跟隨小地圖虛線，靠近發光信標並按互動。';
+      const pending = s.incident && !me.reportDone && !me.evacuated && !s.flight && s.status === 'playing';
+      const showIncident = pending && !me.frozen;
+      $('mission').parentElement.classList.toggle('incident-notice', !!showIncident);
+      if (showIncident) {
+        $('mission').textContent = '老師發布 · ' + s.incident.title;
+        $('instruction').textContent = s.incident.impact + (me.task && !me.task.incidentId
+          ? '先完成手中題目，再按「回報事件」。'
+          : '原地按「回報事件」或 E。' + s.incident.purpose);
+      } else if (!me.task && s.status === 'playing' && !me.frozen && !s.flight && !me.evacuated &&
+                 s.stage < 5 && !me.carry) {
+        const inRange = dist(me, goal) <= 8;
+        $('mission').textContent = (inRange ? '已抵達 · ' : '前往') + goal.name;
+        $('instruction').textContent = (inRange ? '按 E 或「互動」接任務。' : '沿地圖虛線到站後按「互動」。') + (stationBrief[goal.id] || '');
+      }
       $('metrics').innerHTML =
         '<b>' +
         VEHICLES[me.vehicle][0] +
@@ -644,6 +676,7 @@ export function studentUI(game, send, identity, leave, motion) {
             ? '互動 E · ' +
               (goal && dist(me, goal) <= 8 ? goal.icon : nearest().icon)
             : '探索 E';
+      if (showIncident && (!me.task || me.task.incidentId)) $('interact').textContent = '回報事件 E';
       if (me.task && me.task.qid !== previousTask) {
         previousTask = me.task.qid;
         setPanel('task');
@@ -656,7 +689,7 @@ export function studentUI(game, send, identity, leave, motion) {
       }
       lastFeedback = f;
       const log = s.log.at(-1);
-      if (log && lastLog !== -1 && log.id > lastLog) toast(log.msg);
+      if (!newIncident && log && lastLog !== -1 && log.id > lastLog) toast(log.msg);
       if (log) lastLog = log.id;
       if (s.status === 'ended' && panel !== 'results' && !this.ended) {
         this.ended = true;

@@ -754,3 +754,6 @@ ul {
   gap: .4rem;
 }
 .strip [data-quality] { width: auto; }
+.mission .incident-notice { border-left: 4px solid #ffbf61; }
+.mission .incident-notice strong { color: #ffce79; }
+.task-purpose { padding: .6rem .8rem; border-left: 3px solid var(--amber); background: #203f43; }

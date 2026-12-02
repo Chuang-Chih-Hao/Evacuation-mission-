@@ -42,6 +42,7 @@ export function teacherUI(game, send, leave, motion) {
      ['dispatch', '派遣接駁機'],
    ],
  )}</div><div class="group row"><select id="phaseSelect">${options(STAGES.map((v, i) => [i, v]))}</select><button data-op="phase">切換階段</button></div><div class="row"><input id="minutes" type="number" value="2" min="-30" max="30" step="1" aria-label="增減分鐘" style="width:5rem"><span>分鐘</span><button data-op="time">調整時間</button></div></section>
+ <section class="panel"><h2>全班事件</h2><label>選擇事件<select id="ev">${options(Object.entries(eventList))}</select></label><p id="eventPreview"></p><button class="primary" data-op="event">發布給全班</button><p id="eventStatus" role="status"></p></section>
  <section class="panel"><h2>教學與干預</h2><details open><summary>個別隊員支援</summary><p id="targetName"></p><div class="chips">${buttons(
    [
      ['freeze', '暫停／恢復個人'],
@@ -55,13 +56,24 @@ export function teacherUI(game, send, leave, motion) {
    ],
  )}</div><div class="group row"><select id="item">${options(Object.entries(ITEMS))}</select><button data-op="give">發放道具</button></div><div class="row"><select id="vehicle">${options(Object.entries(VEHICLES).map(([k, v]) => [k, v[0]]))}</select><button data-op="unlock">授予交通工具</button></div></details>
  <details><summary>題庫與差異化教學</summary><p><select id="scope"><option value="one">選取隊員</option><option value="all">全班</option></select></p><div class="row"><select id="level">${options(levels.map((x, i) => [i, x]))}</select><button data-op="difficulty">套用難度</button></div><p><label>題型篩選<select id="topic"></select></label><button data-op="topic">設定隊員題型</button></p><label>指定題目<select id="bank"></select></label><div id="bankPreview" class="tagline"></div><div class="chips"><button data-op="assign">指派此題</button><button data-op="steps" id="steps"></button></div></details>
- <details><summary>天氣與道路</summary><p class="row"><select id="ev">${options(Object.entries(eventList))}</select><button data-op="event">觸發事件</button></p><div class="chips"><button id="auto" data-op="auto"></button><button id="road" data-op="road"></button></div></details>
+ <details><summary>天氣與道路</summary><button id="road" data-op="road"></button></details>
  <details><summary>學習紀錄與房間管理</summary><p class="chips">${buttons([
    ['csv', '匯出 CSV'],
    ['end', '結束並結算'],
    ['restart', '重新開始'],
    ['clear', '清除全班紀錄'],
  ])}</p></details></section><section id="classResult" class="panel" hidden></section></aside></div></div>`;
+  const previews = {
+    rain: '地面隊員減速。學生估算雨中車程，回報後啟用 GPS。',
+    bridge: '切換中央橋通行狀態。學生比較繞路距離，回報後取得通行證。',
+    delay: '追加公車候車時間。學生估算到站時間，回報後取得搭乘資格。',
+    supply: '開放緊急補給。學生估算配送時間，回報後領取補給箱。',
+    fault: '讓一輛動力車故障。學生估算維修時間；無車可修時改派補給。',
+    npc: '開放燈塔居民救援。學生估算護送時間，回報後領裝備並前往接人。',
+    storm: '縮小安全範圍。學生估算接應距離，回報後領時間延長券。',
+  };
+  $('ev').onchange = () => { $('eventPreview').textContent = previews[$('ev').value]; };
+  $('ev').onchange();
   $('newRoom').onclick = () =>
     confirmAction(
       '另開新房間？',
@@ -156,7 +168,6 @@ export function teacherUI(game, send, leave, motion) {
     if (op === 'assign') value = $('bank').value;
     if (op === 'event') value = $('ev').value;
     if (op === 'steps') value = !state.showSteps;
-    if (op === 'auto') value = !state.auto;
     if (op === 'road') value = !state.closed;
     const act = () => send(op, { target, value });
     if (
@@ -204,6 +215,8 @@ export function teacherUI(game, send, leave, motion) {
       ['start', s.status === 'lobby' && online > 0],
       ['phase', s.players.length > 0 && (s.status !== 'lobby' || online > 0)],
       ['pause', s.status === 'playing'],
+      ['event', s.status === 'playing' && !s.flight],
+      ['road', s.status === 'playing' && !s.flight],
       ['resume', s.status === 'paused'],
       [
         'dispatch',
@@ -215,7 +228,12 @@ export function teacherUI(game, send, leave, motion) {
       ],
     ])
       game.querySelector('[data-op="' + op + '"]').disabled = !can;
-    $('auto').textContent = s.auto ? '自動事件：開' : '自動事件：關';
+    const rosterForEvent = s.players.filter(p => !p.evacuated || p.reportDone);
+    const statusText = s.incident ? '已發布「' + s.incident.title + '」 · ' +
+      rosterForEvent.filter(p => p.reportDone).length + '／' + rosterForEvent.length + ' 人回報。' +
+      (rosterForEvent.some(p => !p.reportDone) ? '發布新事件會取代這次待回報的任務。' : '')
+      : s.status === 'lobby' ? '開始任務後即可發布。' : '等待老師發布第一個事件。';
+    if ($('eventStatus').textContent !== statusText) $('eventStatus').textContent = statusText;
     $('steps').textContent = s.showSteps ? '解題步驟：顯示' : '解題步驟：隱藏';
     $('road').textContent = s.closed ? '開放中央橋' : '封閉中央橋';
     const roster = s.players

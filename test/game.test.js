@@ -165,7 +165,6 @@ test('Movement units, real/sim clock, pause, storm, events, co-op, final plan an
 });
 test('Clock traverses all seven phases in 40 minutes; extension shifts deadlines and retains scalable ETA', () => {
   const r = setup();
-  r.auto = false;
   const seen = new Set([r.stage]);
   for (let i = 0; i < 2400; i++) {
     tick(r, 1);
@@ -182,7 +181,6 @@ test('Clock traverses all seven phases in 40 minutes; extension shifts deadlines
 });
 test('Four-seat aircraft collects the actual team and lands, within its feasible window', () => {
   const r = setup();
-  r.auto = false;
   teacher(r, { op: 'phase', value: 5 });
   r.rescues = 1;
   const [driver, rider] = r.players;
@@ -198,7 +196,8 @@ test('Four-seat aircraft collects the actual team and lands, within its feasible
   assert.ok(drive.walkMetres > 0);
   assert.equal(ride.ground, drive.ground);
   assert.equal(drive.ground, Math.ceil(eta(5 / 0.12, 48) + eta(drive.m - 5 / 0.12, 4)));
-  student(r, r.players[0], { op: 'dispatch' });
+  assert.throws(() => student(r, r.players[0], { op: 'dispatch' }), /只有老師/);
+  teacher(r, { op: 'dispatch' });
   const seen = new Set();
   let seconds = 0;
   for (; seconds < 90 && r.flight; seconds += 0.1) {
@@ -312,7 +311,6 @@ test('An empty room waits, and rosters of one, two, three or four can complete r
   for (const headcount of [1, 2, 3, 4]) {
     const room = setup(headcount);
     const rescuer = room.players[0];
-    room.auto = false;
     function solve(p) {
       const task = p.task;
       assert.ok(task);
@@ -350,14 +348,14 @@ test('An empty room waits, and rosters of one, two, three or four can complete r
     assert.equal(room.teamUnlock, true);
     teacher(room, { op: 'phase', value: 5 });
     for (const member of room.players) {
-      assert.throws(() => student(room, rescuer, { op: 'dispatch' }));
+      assert.throws(() => teacher(room, { op: 'dispatch' }));
       student(room, member, { op: 'final' });
       solve(member);
       solve(member);
       assert.ok(member.ready);
     }
     assert.equal(room.plan.rows.length, headcount);
-    student(room, rescuer, { op: 'dispatch' });
+    teacher(room, { op: 'dispatch' });
     assert.equal(room.flight.order.length, headcount);
     for (let i = 0; room.flight && i < 2000; i++) tick(room, 0.1);
     assert.equal(room.status, 'ended');

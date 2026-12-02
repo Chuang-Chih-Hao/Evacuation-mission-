@@ -97,10 +97,6 @@ async def classroom(browser, key):
         await expect(student.locator('#drawerBody')).to_contain_text('單人任務')
         assert not await student.locator('#trade').count()
         await student.locator('#close').click()
-        await host.get_by_text('天氣與道路', exact=True).click()
-        if state['teacher']['auto']:
-            await host.locator('#auto').click()
-            await until(lambda: not state['teacher']['auto'], 'controlled weather')
         async def phase(number):
             await host.locator('#phaseSelect').select_option(str(number))
             await host.locator('[data-op=phase]').click()
@@ -119,7 +115,8 @@ async def classroom(browser, key):
         await submit(student, state)
         await student.locator('#backField').click()
         await student.locator('[data-panel=team]').click()
-        await student.locator('[data-act=dispatch]').click()
+        assert not await student.locator('[data-act=dispatch]').count()
+        await host.locator('[data-op=dispatch]').click()
         await until(lambda: state['teacher']['status'] == 'ended', 'airlift')
         assert len(state['teacher']['players']) == 1
         assert state['teacher']['players'][0]['evacuated']

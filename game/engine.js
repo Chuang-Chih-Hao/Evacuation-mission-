@@ -1,5 +1,6 @@
 import { fieldTask } from './field-tasks.js';
-import { randomInt, randomUUID } from 'node:crypto';
+import { EVENT_NAMES, prepareIncident } from './incident.js';
+import { randomUUID } from 'node:crypto';
 import {
   BANK,
   LEVELS,
@@ -25,15 +26,7 @@ import {
   traverse,
   passable,
 } from '../public/js/world.js';
-export const EVENTS = {
-  rain: '暴雨來襲',
-  bridge: '中央橋施工',
-  delay: '公車延誤',
-  supply: '緊急補給',
-  fault: '車輛故障',
-  npc: '居民求助',
-  storm: '暴風圈縮小',
-};
+export const EVENTS = EVENT_NAMES;
 const itemIds = Object.keys(ITEMS),
   vehIds = Object.keys(VEHICLES);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -92,7 +85,7 @@ export function roomNew(code) {
     status: 'lobby',
     elapsed: 0,
     duration: 2400,
-    nextEvent: 240,
+    incident: null,
     stage: 0,
     flight: null,
     rescueOpen: false,
@@ -103,7 +96,6 @@ export function roomNew(code) {
     supply: 0,
     storm: 110,
     stormTarget: 110,
-    auto: true,
     showSteps: false,
     level: 1,
     log: [],
@@ -235,11 +227,13 @@ export function trigger(r, id) {
   if (id === 'supply') r.supply = 100;
   if (id === 'storm') r.stormTarget = Math.max(22, r.stormTarget - 12);
   if (id === 'npc') r.rescueOpen = true;
+  let affected;
   if (id === 'fault') {
     const p = r.players.find((p) =>
       ['car', 'van', 'scooter'].includes(p.vehicle),
     );
     if (p) {
+      affected = p;
       p.damaged = true;
       board(r, p, 'walk');
       give(p, 'tool');
@@ -252,6 +246,50 @@ export function trigger(r, id) {
     EVENTS[id] +
       (id === 'bridge' ? (r.closed ? '：改走東橋或西橋' : '：恢復通行') : ''),
   );
+  return affected;
+}
+function publishIncident(r, kind) {
+  demand(r.status === 'playing' && !r.flight, '請在遊戲進行中發布事件');
+  const affected = trigger(r, kind);
+  r.incident = prepareIncident(r, kind, affected, speed);
+  for (const p of r.players) {
+    if (p.task?.incidentId) {
+      p.task = null;
+      p.feedback = null;
+    }
+    p.heldReport = null;
+  }
+}
+function openReport(r, p, id) {
+  demand(r.incident && r.incident.brief.id === id, '老師已更新事件，請查看最新通知');
+  demand(p.reportedIncident !== id && !p.evacuated, '已完成回報');
+  demand(!p.task, '請先完成手中的題目，再回報事件');
+  p.task = p.heldReport || { ...r.incident.question, qid:key(), age:0, tries:0, hints:0, level:p.level };
+  p.heldReport = null;
+  p.feedback = null;
+  p.dx = p.dz = p.hold = 0;
+}
+function completeReport(r, p) {
+  const {brief, affectedId} = r.incident;
+  const first = !r.players.some(member => member.reportedIncident === brief.id);
+  p.reportedIncident = brief.id;
+  if (brief.kind === 'bridge') {
+    if (first) closeBridge(r, false);
+    give(p, 'pass');
+  } else if (brief.kind === 'rain') p.gps = true;
+  else if (brief.kind === 'delay') unlock(p, 'bus');
+  else if (brief.kind === 'npc') give(p, 'gear');
+  else if (brief.kind === 'storm') give(p, 'time');
+  else if (affectedId) {
+    const driver = r.players.find(member => member.id === affectedId);
+    if (first && driver) {
+      driver.damaged = false;
+      driver.fuel = Math.max(driver.fuel, 25);
+      driver.battery = Math.max(driver.battery, 25);
+    }
+    give(p, 'tool');
+  } else give(p, 'crate');
+  p.feedback.msg = '指揮中心已收到你的回報。' + brief.next;
 }
 export function tick(r, dt) {
   if (r.status === 'ended') {
@@ -265,10 +303,6 @@ export function tick(r, dt) {
   while (r.stage < 6 && r.elapsed >= bounds[r.stage + 1]) phase(r, r.stage + 1);
   if (r.elapsed >= r.duration && r.status !== 'ended') phase(r, 6);
   if (r.status === 'ended') return;
-  if (r.auto && r.stage >= 2 && r.stage < 5 && r.elapsed >= r.nextEvent) {
-    trigger(r, Object.keys(EVENTS)[randomInt(Object.keys(EVENTS).length)]);
-    r.nextEvent = r.elapsed + 160 + randomInt(90);
-  }
   r.storm +=
     Math.sign(r.stormTarget - r.storm) *
     Math.min(Math.abs(r.stormTarget - r.storm), dt * 1.1);
@@ -593,6 +627,7 @@ function num(n) {
 function submit(r, p, input, qid) {
   const q = p.task;
   demand(q && q.qid === qid, '這次任務已更新或已經提交');
+  if (q.incidentId) demand(r.incident?.brief.id === q.incidentId && p.reportedIncident !== q.incidentId, '這次事件已更新');
   const ok = correct(input, q);
   const correction = ok ? null : errorFeedback(input, q);
   q.tries++;
@@ -657,7 +692,8 @@ function submit(r, p, input, qid) {
       if (passable(p.x, p.z, r.closed, true)) board(r, p, 'heli');
       else note(r, '直升機已解鎖，請到開闊處起飛或等候全隊接駁', p.id);
     }
-  } else grantReward(r, p, q.station);
+  } else if (q.incidentId) completeReport(r, p);
+  else grantReward(r, p, q.station);
   if (!r.teamUnlock && r.players.length && r.players.every((x) => x.done > 0)) {
     r.teamUnlock = true;
     for (const x of r.players) unlock(x, 'van');
@@ -669,8 +705,8 @@ export function student(r, p, msg) {
   demand(r.status === 'playing', '等待老師開始或恢復遊戲');
   const { op, value, target } = msg;
   demand(!p.frozen, '老師暫停了個人任務');
+  demand(!['event','auto','road','dispatch'].includes(op), '只有老師可以發布事件、控制道路或派遣接駁機');
   p.idle = 0;
-  if (op === 'dispatch') return dispatch(r);
   if (r.flight && op !== 'support' && op !== 'move')
     throw Error('接駁機已在路上，請原地等候');
   if (op === 'move') {
@@ -683,7 +719,9 @@ export function student(r, p, msg) {
   }
   if (op === 'answer') return submit(r, p, value, msg.qid);
   if (op === 'hint') return hint(r, p);
+  if (op === 'reportIncident') return openReport(r, p, value);
   if (op === 'cancelTask') {
+    if (p.task?.incidentId) p.heldReport = p.task;
     p.task = null;
     p.feedback = null;
     return;
@@ -807,13 +845,12 @@ export function teacher(r, m) {
     note(r, '指揮中心：' + t, op === 'direct' ? p.id : null);
     return;
   }
-  if (op === 'dispatch') return dispatch(r);
-  if (op === 'event') {
-    trigger(r, value);
-    return;
+  if (op === 'dispatch') {
+    demand(r.status === 'playing', '請先恢復遊戲再派遣接駁機');
+    return dispatch(r);
   }
-  if (op === 'auto') {
-    r.auto = !!value;
+  if (op === 'event') {
+    publishIncident(r, value);
     return;
   }
   if (op === 'steps') {
@@ -821,7 +858,7 @@ export function teacher(r, m) {
     return;
   }
   if (op === 'road') {
-    closeBridge(r, !!value);
+    if (r.closed !== !!value) publishIncident(r, 'bridge');
     return;
   }
   if (op === 'difficulty') {
@@ -856,7 +893,8 @@ export function teacher(r, m) {
   } else if (op === 'replace') {
     const s = p.task?.station || 'teacher';
     p.task = null;
-    if (s === 'final') finalTask(r, p);
+    if (s === 'incident' && r.incident) openReport(r, p, r.incident.brief.id);
+    else if (s === 'final') finalTask(r, p);
     else newTask(p, s);
   } else if (op === 'repeat') {
     demand(p.task, '目前沒有題目');
@@ -942,7 +980,7 @@ export function snapshot(r, viewer, admin = false) {
     weather: r.weather,
     supply: r.supply,
     delay: r.delay,
-    auto: r.auto,
+    incident: r.incident?.brief || null,
     showSteps: r.showSteps,
     teamUnlock: r.teamUnlock,
     generation: r.generation,
@@ -987,6 +1025,7 @@ export function snapshot(r, viewer, admin = false) {
         carry: p.carry,
         request: p.request,
         done: p.done,
+        reportDone: !!r.incident && p.reportedIncident === r.incident.brief.id,
         onboard: p.onboard,
       };
       if (admin || p === viewer)
