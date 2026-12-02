@@ -10,8 +10,8 @@ import {
   report,
   planTable,
 } from './ui.js';
-import { drawMap } from './map.js';
-import { makeScene } from './scene.js';
+import { drawMap, animateMaps } from './map.js';
+import { createDisplay, qualitySelect, readQuality, saveQuality } from './display.js';
 const levels = ['基礎', '應用', '進階', 'Boss'];
 const eventList = {
   rain: '暴雨',
@@ -22,14 +22,15 @@ const eventList = {
   npc: '居民求助',
   storm: '縮小暴風圈',
 };
-export function teacherUI(game, send, leave) {
+export function teacherUI(game, send, leave, motion) {
   let state,
     selected = '',
     bank = [],
     watch = null,
     mode = 'map',
+    preset = readQuality('teacher'),
     bankReady = false;
-  game.innerHTML = `<div class="teach"><header class="strip"><span class="brand"><i class="brandmark"></i> 救援指揮中心</span><span>房間 <strong id="code"></strong>　<span id="online"></span></span><div class="actions"><button id="copyJoin">複製學生連結</button><button id="newRoom">另開房間</button><button id="leave">離開</button></div></header>
+  game.innerHTML = `<div class="teach"><header class="strip"><span class="brand"><i class="brandmark"></i> 救援指揮中心</span><span>房間 <strong id="code"></strong>　<span id="online"></span></span><div class="actions">${qualitySelect('teacher')}<button id="copyJoin">複製學生連結</button><button id="newRoom">另開房間</button><button id="leave">離開</button></div></header>
  <div class="console"><div><section class="panel"><div class="between"><div><div class="eyebrow">霧港島</div><h2 id="mapTitle">即時戰術地圖</h2></div><button id="switchView">觀戰選取隊員</button></div><div class="tmap"><canvas id="tactical"></canvas><canvas id="watch" hidden></canvas></div><small id="joinUrl"></small></section>
  <section class="panel"><h2>隊員動態</h2><div id="cards" class="cards"></div><div id="detail"></div></section>
  <section class="panel"><h2>任務通訊</h2><div class="row"><input id="announcement" maxlength="240" placeholder="輸入全班公告或私人提示"><button data-op="announce">全班廣播</button><button data-op="direct">私訊選取隊員</button></div><div class="log" id="tlog"></div></section></div>
@@ -41,6 +42,7 @@ export function teacherUI(game, send, leave) {
      ['dispatch', '派遣接駁機'],
    ],
  )}</div><div class="group row"><select id="phaseSelect">${options(STAGES.map((v, i) => [i, v]))}</select><button data-op="phase">切換階段</button></div><div class="row"><input id="minutes" type="number" value="2" min="-30" max="30" step="1" aria-label="增減分鐘" style="width:5rem"><span>分鐘</span><button data-op="time">調整時間</button></div></section>
+ <section class="panel"><h2>全班事件</h2><label>選擇事件<select id="ev">${options(Object.entries(eventList))}</select></label><p id="eventPreview"></p><button class="primary" data-op="event">發布給全班</button><p id="eventStatus" role="status"></p></section>
  <section class="panel"><h2>教學與干預</h2><details open><summary>個別隊員支援</summary><p id="targetName"></p><div class="chips">${buttons(
    [
      ['freeze', '暫停／恢復個人'],
@@ -54,13 +56,24 @@ export function teacherUI(game, send, leave) {
    ],
  )}</div><div class="group row"><select id="item">${options(Object.entries(ITEMS))}</select><button data-op="give">發放道具</button></div><div class="row"><select id="vehicle">${options(Object.entries(VEHICLES).map(([k, v]) => [k, v[0]]))}</select><button data-op="unlock">授予交通工具</button></div></details>
  <details><summary>題庫與差異化教學</summary><p><select id="scope"><option value="one">選取隊員</option><option value="all">全班</option></select></p><div class="row"><select id="level">${options(levels.map((x, i) => [i, x]))}</select><button data-op="difficulty">套用難度</button></div><p><label>題型篩選<select id="topic"></select></label><button data-op="topic">設定隊員題型</button></p><label>指定題目<select id="bank"></select></label><div id="bankPreview" class="tagline"></div><div class="chips"><button data-op="assign">指派此題</button><button data-op="steps" id="steps"></button></div></details>
- <details><summary>天氣與道路</summary><p class="row"><select id="ev">${options(Object.entries(eventList))}</select><button data-op="event">觸發事件</button></p><div class="chips"><button id="auto" data-op="auto"></button><button id="road" data-op="road"></button></div></details>
+ <details><summary>天氣與道路</summary><button id="road" data-op="road"></button></details>
  <details><summary>學習紀錄與房間管理</summary><p class="chips">${buttons([
    ['csv', '匯出 CSV'],
    ['end', '結束並結算'],
    ['restart', '重新開始'],
    ['clear', '清除全班紀錄'],
  ])}</p></details></section><section id="classResult" class="panel" hidden></section></aside></div></div>`;
+  const previews = {
+    rain: '地面隊員減速。學生估算雨中車程，回報後啟用 GPS。',
+    bridge: '切換中央橋通行狀態。學生比較繞路距離，回報後取得通行證。',
+    delay: '追加公車候車時間。學生估算到站時間，回報後取得搭乘資格。',
+    supply: '開放緊急補給。學生估算配送時間，回報後領取補給箱。',
+    fault: '讓一輛動力車故障。學生估算維修時間；無車可修時改派補給。',
+    npc: '開放燈塔居民救援。學生估算護送時間，回報後領裝備並前往接人。',
+    storm: '縮小安全範圍。學生估算接應距離，回報後領時間延長券。',
+  };
+  $('ev').onchange = () => { $('eventPreview').textContent = previews[$('ev').value]; };
+  $('ev').onchange();
   $('newRoom').onclick = () =>
     confirmAction(
       '另開新房間？',
@@ -88,20 +101,31 @@ export function teacherUI(game, send, leave) {
     mode = mode === 'map' ? 'watch' : 'map';
     $('watch').hidden = mode === 'map';
     $('tactical').hidden = mode !== 'map';
-    if (mode === 'watch' && !watch) {
-      try {
-        watch = makeScene($('watch'), { low: true });
-      } catch {
-        mode = 'map';
-        $('watch').hidden = true;
-        $('tactical').hidden = false;
-        toast('此裝置無法建立 WebGL，已切回戰術地圖');
-      }
+    if (mode === 'watch') {
+      watch = createDisplay($('watch'), { role: 'teacher', motion,
+        reduced: matchMedia('(prefers-reduced-motion: reduce)').matches,
+        onFallback() {
+          preset = 'cpu';
+          game.querySelector('[data-quality]').value = preset;
+          toast('此裝置已切換到最低 CPU 畫質');
+        },
+      });
+    } else {
+      watch?.destroy();
+      watch = null;
     }
     $('switchView').textContent =
       mode === 'map' ? '觀戰選取隊員' : '返回戰術地圖';
     update(state);
   };
+  game.querySelector('[data-quality]').onchange = e => {
+    preset = e.target.value;
+    saveQuality('teacher', preset);
+    watch?.quality(preset);
+  };
+  animateMaps(now => {
+    if (state && mode === 'map') drawMap($('tactical'), state, selected, null, true, motion, now, preset);
+  }, () => state?.status === 'playing');
   function filter() {
     const topic = $('topic').value,
       qs = bank.filter((q) => !topic || q.topic === topic);
@@ -144,7 +168,6 @@ export function teacherUI(game, send, leave) {
     if (op === 'assign') value = $('bank').value;
     if (op === 'event') value = $('ev').value;
     if (op === 'steps') value = !state.showSteps;
-    if (op === 'auto') value = !state.auto;
     if (op === 'road') value = !state.closed;
     const act = () => send(op, { target, value });
     if (
@@ -192,6 +215,8 @@ export function teacherUI(game, send, leave) {
       ['start', s.status === 'lobby' && online > 0],
       ['phase', s.players.length > 0 && (s.status !== 'lobby' || online > 0)],
       ['pause', s.status === 'playing'],
+      ['event', s.status === 'playing' && !s.flight],
+      ['road', s.status === 'playing' && !s.flight],
       ['resume', s.status === 'paused'],
       [
         'dispatch',
@@ -203,7 +228,12 @@ export function teacherUI(game, send, leave) {
       ],
     ])
       game.querySelector('[data-op="' + op + '"]').disabled = !can;
-    $('auto').textContent = s.auto ? '自動事件：開' : '自動事件：關';
+    const rosterForEvent = s.players.filter(p => !p.evacuated || p.reportDone);
+    const statusText = s.incident ? '已發布「' + s.incident.title + '」 · ' +
+      rosterForEvent.filter(p => p.reportDone).length + '／' + rosterForEvent.length + ' 人回報。' +
+      (rosterForEvent.some(p => !p.reportDone) ? '發布新事件會取代這次待回報的任務。' : '')
+      : s.status === 'lobby' ? '開始任務後即可發布。' : '等待老師發布第一個事件。';
+    if ($('eventStatus').textContent !== statusText) $('eventStatus').textContent = statusText;
     $('steps').textContent = s.showSteps ? '解題步驟：顯示' : '解題步驟：隱藏';
     $('road').textContent = s.closed ? '開放中央橋' : '封閉中央橋';
     const roster = s.players
@@ -309,8 +339,7 @@ export function teacherUI(game, send, leave) {
       .join('');
     $('mapTitle').textContent =
       mode === 'map' ? '即時戰術地圖' : '觀戰 · ' + (p?.name || '');
-    if (mode === 'map') drawMap($('tactical'), s, selected, null, true);
-    else watch?.set(s, selected, null);
+    watch?.set(s, selected, null);
     $('classResult').hidden = s.status !== 'ended';
     if (s.status === 'ended')
       $('classResult').innerHTML =

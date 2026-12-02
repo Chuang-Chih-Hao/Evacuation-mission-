@@ -1,9 +1,20 @@
 import { ROADS, STATIONS, COLORS, buildings, route } from './world.js';
-export function drawMap(canvas, state, who, goal, large = false) {
+const paths = new WeakMap();
+export function animateMaps(paint, isPlaying) {
+  let last = -Infinity;
+  function frame(now) {
+    requestAnimationFrame(frame);
+    if (document.hidden || now - last < (isPlaying() ? 1000 / 30 - 1 : 150)) return;
+    last = now;
+    paint(now);
+  }
+  requestAnimationFrame(frame);
+}
+export function drawMap(canvas, state, who, goal, large = false, motion, now, preset) {
   if (!canvas || !canvas.clientWidth) return;
   const w = canvas.clientWidth,
     h = canvas.clientHeight,
-    d = Math.min(1.5, devicePixelRatio);
+    d = preset === 'cpu' ? 1 : Math.min(preset === 'low' ? 1.25 : 1.75, devicePixelRatio);
   if (
     canvas.width !== Math.round(w * d) ||
     canvas.height !== Math.round(h * d)
@@ -42,7 +53,11 @@ export function drawMap(canvas, state, who, goal, large = false) {
     rect(b.x - b.w / 2, b.z - b.d / 2, b.w, b.d, '#677a73');
   const me = state.players.find((p) => p.id === who);
   if (me && goal) {
-    const pts = route(me, goal, state.closed, me.vehicle === 'heli').points;
+    const key = [me.x, me.z, goal.id, me.vehicle, state.closed].join('/');
+    if (paths.get(canvas)?.key !== key) paths.set(canvas, {
+      key, points: route(me, goal, state.closed, me.vehicle === 'heli').points,
+    });
+    const pts = paths.get(canvas).points;
     g.setLineDash([3, 3]);
     line(
       pts.map((p) => xy(p.x, p.z)),
@@ -78,10 +93,11 @@ export function drawMap(canvas, state, who, goal, large = false) {
     }
   }
   for (const p of state.players) {
-    const [x, y] = xy(p.x, p.z);
+    const pos = motion?.sample(p.id, now) || p;
+    const [x, y] = xy(pos.x, pos.z);
     g.save();
     g.translate(x, y);
-    g.rotate(-p.dir);
+    g.rotate(-pos.dir);
     g.fillStyle = COLORS[p.slot];
     g.strokeStyle = p.id === who ? '#fff' : '#163036';
     g.lineWidth = 2;

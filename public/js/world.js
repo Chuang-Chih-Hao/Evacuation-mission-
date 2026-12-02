@@ -172,9 +172,40 @@ for (let i = 0; i < 4; i++)
         tone: (i * 3 + j + (side + 1)) % 6,
       });
   }
+// Personal aircraft cruise above street furniture. The envelope covers the
+// rotating main rotor, tail and roof overhang at every heading.
+export const HELI_HEIGHT = 8.5;
+export const SHUTTLE_HEIGHT = Math.max(...buildings.map(b => b.h)) + 5;
+const airRadius = 3.55;
+const flightBlocks = buildings.filter(b => b.h + 1.45 >= HELI_HEIGHT).map(b => ({
+  x: b.x, z: b.z, halfX: b.w / 2 + airRadius + .3, halfZ: b.d / 2 + airRadius + .3,
+}));
+
+// Slab intersection includes thin corners between two valid endpoints.
+function hitsBlock(x, z, dx, dz, block) {
+  let enter = 0, leave = 1;
+  for (const [offset, delta, half] of [
+    [x - block.x, dx, block.halfX], [z - block.z, dz, block.halfZ],
+  ]) {
+    if (delta === 0) {
+      if (Math.abs(offset) > half) return false;
+    } else {
+      const a = (-half - offset) / delta, b = (half - offset) / delta;
+      enter = Math.max(enter, Math.min(a, b));
+      leave = Math.min(leave, Math.max(a, b));
+      if (enter > leave) return false;
+    }
+  }
+  return true;
+}
+export function flightClear(x, z, toX, toZ) {
+  const limit = 66 - airRadius;
+  return Math.max(Math.abs(x), Math.abs(z), Math.abs(toX), Math.abs(toZ)) <= limit &&
+    !flightBlocks.some(b => hitsBlock(x, z, toX - x, toZ - z, b));
+}
 export function passable(x, z, closed = false, fly = false) {
   if (Math.abs(x) > 66 || Math.abs(z) > 66) return false;
-  if (fly) return true;
+  if (fly) return flightClear(x, z, x, z);
   if (
     z > 9 &&
     z < 21 &&
@@ -187,6 +218,11 @@ export function passable(x, z, closed = false, fly = false) {
   );
 }
 export function traverse(p, dx, dz, closed, fly = false) {
+  if (fly && flightClear(p.x, p.z, p.x + dx, p.z + dz)) {
+    p.x += dx;
+    p.z += dz;
+    return;
+  }
   const n = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.65));
   for (let i = 0; i < n; i++) {
     if (passable(p.x + dx / n, p.z, closed, fly)) p.x += dx / n;
@@ -194,7 +230,8 @@ export function traverse(p, dx, dz, closed, fly = false) {
   }
 }
 const nodes = ROADS.flatMap((z) => ROADS.map((x) => ({ x, z })));
-function clear(a, b, closed) {
+function clear(a, b, closed, fly) {
+  if (fly) return flightClear(a.x, a.z, b.x, b.z);
   const n = Math.max(1, Math.ceil(dist(a, b) / 0.65));
   for (let i = 0; i <= n; i++)
     if (
@@ -209,21 +246,22 @@ function clear(a, b, closed) {
 }
 // Visibility graph around road junctions. Route length and guidance use identical segments.
 const networks = new Map();
-function network(closed) {
-  if (networks.has(closed)) return networks.get(closed);
+function network(closed, fly) {
+  const key = fly ? 'air' : closed;
+  if (networks.has(key)) return networks.get(key);
   const links = nodes.map((a) =>
     nodes
       .map((b, i) => ({ i, w: dist(a, b) }))
-      .filter(({ i, w }) => w > 0 && w <= 30.01 && clear(a, nodes[i], closed)),
+      .filter(({ i, w }) => w > 0 && w <= 30.01 && clear(a, nodes[i], closed, fly)),
   );
-  networks.set(closed, links);
+  networks.set(key, links);
   return links;
 }
 export function route(a, b = SAFE, closed = false, fly = false) {
-  if (fly || clear(a, b, closed))
+  if (clear(a, b, closed, fly))
     return { points: [{ x: a.x, z: a.z }, b], metres: dist(a, b) * METRES };
-  const links = network(closed),
-    costs = nodes.map((p) => (clear(a, p, closed) ? dist(a, p) : Infinity)),
+  const links = network(closed, fly),
+    costs = nodes.map((p) => (clear(a, p, closed, fly) ? dist(a, p) : Infinity)),
     prev = nodes.map(() => -1),
     seen = new Set();
   let best = Infinity,
@@ -234,7 +272,7 @@ export function route(a, b = SAFE, closed = false, fly = false) {
       if (!seen.has(i) && (k < 0 || costs[i] < costs[k])) k = i;
     if (k < 0 || costs[k] >= best || !Number.isFinite(costs[k])) break;
     seen.add(k);
-    if (clear(nodes[k], b, closed) && costs[k] + dist(nodes[k], b) < best) {
+    if (clear(nodes[k], b, closed, fly) && costs[k] + dist(nodes[k], b) < best) {
       best = costs[k] + dist(nodes[k], b);
       last = k;
     }

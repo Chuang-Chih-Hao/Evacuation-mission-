@@ -23,7 +23,6 @@ async def wait(check,label,timeout=90):
 async def page_for(browser,role,touch=False):
     ctx=await browser.new_context(viewport={'width':390 if touch else 1024,'height':844 if touch else 700},
         ignore_https_errors=bool(os.getenv('BROWSER_PROXY')),has_touch=touch,reduced_motion='reduce')
-    await ctx.add_init_script("localStorage.setItem('evac.low','1')")
     page=await ctx.new_page()
     data={'state':None,'errors':[]}
     def connect(ws):
@@ -37,7 +36,7 @@ async def page_for(browser,role,touch=False):
     page.on('crash',lambda:print(role,'renderer crashed',flush=True))
     page.on('requestfailed',lambda req:print(role,'request failed',urlsplit(req.url).path, str(req.failure)[:70],flush=True))
     await page.goto(SITE+'/'+role,wait_until='domcontentloaded',timeout=75000)
-    await page.wait_for_function("typeof document.querySelector('#entryForm')?.onsubmit === 'function'", timeout=60000)
+    await page.locator('#entryForm button:enabled').wait_for(timeout=60000)
     return page,data
 
 def team(rec):
@@ -76,11 +75,8 @@ async def host(browser):
         await page.locator('[data-op=resume]').click()
         await page.locator('#switchView').click()
         await wait(lambda:player(rec,0)['request']=='請求隊友救援','remote controls and refresh')
-        assert await page.locator('#watch').evaluate("c=>!!c.getContext('webgl2')")
+        assert await page.locator('#watch').evaluate("c=>c.dataset.renderer==='cpu' && !!c.getContext('2d')")
         await page.get_by_text('天氣與道路',exact=True).click()
-        if rec['state']['auto']:
-            await page.locator('#auto').click()
-            await wait(lambda: not rec['state']['auto'],'teacher controls events')
         await page.locator('#level').select_option('2')
         await page.locator('[data-op=difficulty]').click()
         await wait(lambda:player(rec,0)['level']==2,'individual advanced level')
@@ -92,7 +88,7 @@ async def host(browser):
         if not rec['state']['closed']:
             await page.locator('#road').click()
         await wait(lambda:player(rec,0)['done']>=2 and not rec['state']['closed'],'student opened bridge')
-        assert player(rec,0)['answers'][-1]['topic']=='繞行時間比較'
+        assert player(rec,0)['answers'][-1]['topic']=='路線距離比較'
         print('PUBLIC_BROWSER_FIELD_HOST_OK: teacher closed the bridge; the live dispatch response reopened it',flush=True)
         await page.get_by_text('學習紀錄與房間管理',exact=True).click()
         async with page.expect_download() as result:
@@ -141,7 +137,7 @@ async def students(browser,room):
     await wait(lambda:rec['state']['status']=='playing','teacher resume')
     assert player(rec,0)['done']==1 and player(rec,0)['vehicle']=='bike'
     for view,_ in pupils:
-        assert await view.locator('#world').evaluate("c=>!!c.getContext('webgl2')")
+        assert await view.locator('#world').evaluate("c=>c.dataset.renderer==='cpu' && !!c.getContext('2d')")
     touch,ts=pupils[3];joy=touch.locator('#joy');await joy.wait_for()
     box=await joy.bounding_box();jx,jy=box['x']+box['width']/2,box['y']+box['height']/2
     tx,tz=player(ts,3)['x'],player(ts,3)['z']
@@ -152,20 +148,16 @@ async def students(browser,room):
     finally:await cd.send('Input.dispatchTouchEvent',{'type':'touchEnd','touchPoints':[]})
     assert not any(r['errors'] for _,r in pupils),[r['errors'] for _,r in pupils]
     await page.locator('[data-panel=team]').click();await page.locator('[data-act=support]').click()
-    print('PUBLIC_BROWSER_STUDENTS_OK: four WebGL worlds, assignment, retry, hint, reward, synchronized movement, pause, refresh and touch joystick',flush=True)
+    print('PUBLIC_BROWSER_STUDENTS_OK: four CPU-rendered worlds, assignment, retry, hint, reward, synchronized movement, pause, refresh and touch joystick',flush=True)
     await wait(lambda:rec['state']['stage']==2 and rec['state']['closed'] and player(rec,0)['metres']==0,'central bridge closure')
     await page.locator('#close').click()
-    await page.locator('button[aria-label="開啟戰術地圖"]').click()
-    await page.locator('#dest').select_option('bridge')
-    await page.locator('#close').click()
     await page.locator('#interact').click()
-    await wait(lambda:player(rec,0).get('task') and player(rec,0)['task']['id'].startswith('FIELD-BRIDGE'),'current detour task')
+    await wait(lambda: (player(rec,0).get('task') or {}).get('id')=='RADIO-bridge','teacher-published bridge task')
     q=player(rec,0)['task']
-    m=re.search(r'共 (\d+) 公尺.*路程是 (\d+) 公尺.*預估時速 ([0-9.]+) 公里',q['text'])
+    m=re.search(r'繞行需 (\d+) 公尺，走中央橋需 (\d+) 公尺',q['text'])
     assert m and 'answer' not in q
-    detour,direct,kph=map(float,m.groups())
-    seconds=math.ceil(detour*3.6/kph)-math.ceil(direct*3.6/kph)
-    await page.locator('#answer').fill(str(seconds))
+    difference=int(m.group(1))-int(m.group(2))
+    await page.locator('#answer').fill(str(difference))
     await page.locator('#answerForm button[type=submit]').click()
     await wait(lambda:not peer['state']['closed'] and player(rec,0)['done']>=2,'bridge opens on a separate student screen')
     print('PUBLIC_BROWSER_FIELD_STUDENTS_OK: real distances calculated and open bridge synchronized',flush=True)

@@ -1,8 +1,14 @@
+import { createMotion } from './motion.js';
+import { qualitySelect, saveQuality } from './display.js';
 import { $, toast } from './ui.js';
 import { studentUI } from './student.js';
 import { teacherUI } from './teacher.js';
 const role = document.body.dataset.role,
   storage = 'evac.session.' + role;
+const motion = createMotion();
+const entryQuality = document.getElementById('entryQuality');
+entryQuality.innerHTML = qualitySelect(role);
+entryQuality.onchange = e => saveQuality(role, e.target.value);
 let ws,
   session = null,
   seq = 0,
@@ -70,12 +76,15 @@ function connect() {
       if (!ui)
         ui =
           role === 'teacher'
-            ? teacherUI($('game'), send, leave)
-            : studentUI($('game'), send, m.id, leave);
+            ? teacherUI($('game'), send, leave, motion)
+            : studentUI($('game'), send, m.id, leave, motion);
     } else if (m.type === 'bank') {
       bank = m.bank;
       ui?.bank?.(bank);
-    } else if (m.type === 'state') ui?.update(m.state);
+    } else if (m.type === 'state') {
+      motion.push(m.state);
+      ui?.update(m.state);
+    } else if (m.type === 'motion') motion.push(m);
     else if (m.type === 'error') {
       if (m.op === 'reconnect') {
         session = null;

@@ -4,7 +4,8 @@ import {
   ROADS,
   STATIONS,
   COLORS,
-  SAFE,
+  HELI_HEIGHT,
+  SHUTTLE_HEIGHT,
   route,
   dist,
 } from './world.js';
@@ -342,7 +343,7 @@ function staticCity(scene, overview) {
 }
 export function makeScene(
   canvas,
-  { overview = false, low = false, reduced = false } = {},
+  { overview = false, low = false, reduced = false, motion, pose } = {},
 ) {
   const renderer = new T.WebGLRenderer({
     canvas,
@@ -421,26 +422,25 @@ export function makeScene(
   let state = null,
     who = null,
     goal = null,
-    yaw = 0.45,
-    pitch = 0.58,
+    yaw = pose?.yaw ?? 0.45,
+    pitch = pose?.pitch ?? 0.58,
     frame = 0,
     prev = performance.now(),
     lowQ = low,
     quiet = reduced,
-    follow = false,
-    trackLine = null;
+    trackLine = null,
+    pathKey = '';
   let lastW = 0,
     lastH = 0,
     lastDpr = 0,
-    firstTarget = null;
-  const dirVec = new T.Vector3();
+    firstTarget = pose?.target;
   function render(now) {
     frame = requestAnimationFrame(render);
     const sinceFrame = (now-prev)/1000;
     const resting = state && ['lobby','paused','ended'].includes(state.status);
-    const minFrame = document.hidden ? 0.5 : resting && lowQ ? 0.12 : lowQ ? 0.04 : 0;
+    if (document.hidden) return;
+    const minFrame = resting && lowQ ? 0.12 : 0;
     if (sinceFrame < minFrame) return;
-    const dt = Math.min(0.1, sinceFrame);
     prev = now;
     const w = canvas.clientWidth,
       h = canvas.clientHeight;
@@ -466,8 +466,11 @@ export function makeScene(
         actors.set(p.id, a);
         scene.add(a.g);
       }
-      const flying = p.vehicle === 'heli',
-        ground = (p.z > 8 && p.z < 22 ? 1.05 : 0.35) + (flying ? 3.6 : 0);
+      const aboard = state.flight?.onboard.includes(p.id);
+      const pos = motion.sample(aboard ? 'shuttle' : p.id, now) || p;
+      const ground = aboard ? SHUTTLE_HEIGHT : p.vehicle === 'heli' ? HELI_HEIGHT :
+        (pos.z > 8 && pos.z < 22 ? 1.05 : 0.35);
+      a.g.visible = !aboard;
       if (p.carry && !a.passenger) {
         a.passenger = actor('#efd074', 2);
         a.passenger.g.scale.setScalar(0.8);
@@ -475,16 +478,9 @@ export function makeScene(
         a.g.add(a.passenger.g);
       }
       if (a.passenger) a.passenger.g.visible = p.carry;
-      const delta = Math.hypot(p.x - a.g.position.x, p.z - a.g.position.z);
-      a.g.position.lerp(
-        dirVec.set(p.x, ground, p.z),
-        quiet ? 1 : 1 - Math.exp(-dt * (delta > 12 ? 30 : 13)),
-      );
-      const angle = Math.atan2(
-        Math.sin(p.dir - a.g.rotation.y),
-        Math.cos(p.dir - a.g.rotation.y),
-      );
-      a.g.rotation.y += angle * Math.min(1, dt * 13);
+      const delta = Math.hypot(pos.x - a.g.position.x, pos.z - a.g.position.z);
+      a.g.position.set(pos.x, ground, pos.z);
+      a.g.rotation.y = pos.dir;
       if (p.vehicle !== a.vehicle) {
         if (a.rig) a.g.remove(a.rig);
         a.vehicle = p.vehicle;
@@ -499,7 +495,7 @@ export function makeScene(
       a.legs.forEach(
         (l, i) =>
           (l.rotation.x =
-            !quiet && delta > 0.03 && a.body.visible
+            !quiet && delta > 0.001 && a.body.visible
               ? Math.sin(now * 0.015 + i * Math.PI) * 0.5
               : 0),
       );
@@ -512,11 +508,7 @@ export function makeScene(
         yaw = Math.atan2(center.x, center.z);
         firstTarget = active.id;
       }
-      focus.lerp(
-        dirVec.set(center.x, center.y + 1.5, center.z),
-        follow ? 1 - Math.exp(-dt * 12) : 1,
-      );
-      follow = true;
+      focus.set(center.x, center.y + 1.5, center.z);
       const arm = 13.5 * Math.cos(pitch);
       camPos.set(
         focus.x + Math.sin(yaw) * arm,
@@ -560,8 +552,9 @@ export function makeScene(
     ring.visible = !!state;
     shuttle.visible = !!state?.flight;
     if (state?.flight) {
-      shuttle.position.set(state.flight.x, 4.2, state.flight.z);
-      shuttle.rotation.y = state.flight.dir;
+      const pos = motion.sample('shuttle', now) || state.flight;
+      shuttle.position.set(pos.x, SHUTTLE_HEIGHT, pos.z);
+      shuttle.rotation.y = pos.dir;
       if (!quiet) shuttle.userData.rotor.rotation.y = now * 0.019;
     }
     barricade.visible = !!state?.closed;
@@ -587,6 +580,7 @@ export function makeScene(
       yaw -= dx * 0.008;
       pitch = Math.max(0.23, Math.min(1.05, pitch + dy * 0.004));
     },
+    get pose() { return { yaw, pitch, target: firstTarget }; },
     get yaw() {
       return yaw;
     },
@@ -600,6 +594,9 @@ export function makeScene(
           actors.delete(k);
         }
       const me = s.players.find((p) => p.id === id);
+      const key = me?.gps && target ? [me.x, me.z, me.vehicle, s.closed, target.id].join('/') : '';
+      if (key === pathKey) return;
+      pathKey = key;
       if (trackLine) {
         scene.remove(trackLine);
         trackLine.geometry.dispose();
@@ -624,7 +621,14 @@ export function makeScene(
     },
     destroy() {
       cancelAnimationFrame(frame);
+      scene.traverse(object => {
+        if (object.isInstancedMesh) object.dispose();
+        object.geometry?.dispose();
+        object.material?.map?.dispose();
+        object.material?.dispose();
+      });
       renderer.dispose();
+      renderer.forceContextLoss();
     },
     renderer,
   };

@@ -1,9 +1,8 @@
-import { makeScene } from './scene.js';
+import { makeCpuScene } from './cpu-scene.js';
 const c = document.querySelector('#island');
 try {
-  makeScene(c, {
+  makeCpuScene(c, {
     overview: true,
-    low: true,
     reduced: matchMedia('(prefers-reduced-motion: reduce)').matches,
   });
 } catch {
