@@ -301,3 +301,66 @@ test('Field estimates use the current road network and freeze their answer while
  teacher(r,{op:'road',value:true});student(r,p,{op:'interact',value:'bridge'});assert.ok(!p.task.id.startsWith('FIELD-'));
  student(r,p,{op:'cancelTask'});p.topic='求時間';student(r,p,{op:'interact',value:'bridge'});assert.equal(p.task.topic,'求時間');
 });
+
+test('An empty room waits, and rosters of one, two, three or four can complete rescue and extraction', () => {
+  const empty = roomNew('000001');
+  assert.throws(() => teacher(empty, { op: 'start' }));
+  assert.throws(() => teacher(empty, { op: 'phase', value: 5 }));
+  playerNew(empty, '尚未連線', 0);
+  assert.throws(() => teacher(empty, { op: 'start' }));
+
+  for (const headcount of [1, 2, 3, 4]) {
+    const room = setup(headcount);
+    const rescuer = room.players[0];
+    room.auto = false;
+    function solve(p) {
+      const task = p.task;
+      assert.ok(task);
+      student(room, p, { op: 'answer', qid: task.qid, value: task.answer });
+    }
+    function walkTo(stationId) {
+      const station = STATIONS.find((s) => s.id === stationId);
+      const path = route(rescuer, station, room.closed);
+      for (const waypoint of path.points.slice(1)) {
+        for (let i = 0; i < 4000 && dist(rescuer, waypoint) > 0.15; i++) {
+          const dx = waypoint.x - rescuer.x, dz = waypoint.z - rescuer.z;
+          const length = Math.hypot(dx, dz);
+          student(room, rescuer, { op: 'move', dx: dx / length, dz: dz / length });
+          tick(room, 0.05);
+        }
+        assert.ok(dist(rescuer, waypoint) <= 0.15, 'reachable: ' + stationId);
+      }
+      student(room, rescuer, { op: 'move', dx: 0, dz: 0 });
+      student(room, rescuer, { op: 'interact', value: stationId });
+    }
+    teacher(room, { op: 'phase', value: 4 });
+    walkTo('rescue');
+    solve(rescuer);
+    assert.equal(rescuer.items.gear, 1);
+    walkTo('npc');
+    solve(rescuer);
+    assert.equal(rescuer.carry, true);
+    walkTo('base');
+    assert.equal(room.rescues, 1);
+    for (const member of room.players.slice(1)) {
+      assert.equal(room.teamUnlock, false);
+      teacher(room, { op: 'assign', target: member.id, value: 'Q01-1' });
+      solve(member);
+    }
+    assert.equal(room.teamUnlock, true);
+    teacher(room, { op: 'phase', value: 5 });
+    for (const member of room.players) {
+      assert.throws(() => student(room, rescuer, { op: 'dispatch' }));
+      student(room, member, { op: 'final' });
+      solve(member);
+      solve(member);
+      assert.ok(member.ready);
+    }
+    assert.equal(room.plan.rows.length, headcount);
+    student(room, rescuer, { op: 'dispatch' });
+    assert.equal(room.flight.order.length, headcount);
+    for (let i = 0; room.flight && i < 2000; i++) tick(room, 0.1);
+    assert.equal(room.status, 'ended');
+    assert.ok(room.players.every((member) => member.evacuated));
+  }
+});

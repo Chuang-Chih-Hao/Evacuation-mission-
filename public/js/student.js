@@ -80,9 +80,9 @@ export function studentUI(game, send, identity, leave) {
   function nextGoal() {
     if (me.carry) return st('base');
     if (manual) return st(manual);
-    if (me.ready) return st('base');
     if (state.stage >= 4 && !state.rescues && !me.evacuated)
       return st(me.items.gear ? 'npc' : 'rescue');
+    if (me.ready) return st('base');
     if (me.done < 1) return nearest();
     if (me.vehicles.length < 3 && !me.items.bikeKey) return st('bike');
     return st(
@@ -260,6 +260,20 @@ export function studentUI(game, send, identity, leave) {
           .join('') +
         '</div></section><p>點道具即可使用。GPS 在場景中標出建議路線；團隊補給箱可拆出資源與救援裝備。</p>';
     } else if (panel === 'team') {
+      const peers = state.players.filter((member) => member.id !== me.id);
+      const nearbyActions = peers.length
+        ? '<section><h3>近距補給與搭載</h3><label>隊友<select id="mate">' +
+          options(peers.map((x) => [x.id, x.name])) +
+          '</select></label><label>道具<select id="gift">' +
+          options(
+            Object.entries(me.items)
+              .filter(([, n]) => n)
+              .map(([k, n]) => [k, ITEMS[k] + ' ×' + n]),
+          ) +
+          '</select></label><div class="actions"><button id="trade">交付道具</button><button id="ride">搭乘隊友救援車</button>' +
+          (me.onboard ? '<button data-act="passengerOff">下車</button>' : '') +
+          '</div></section>'
+        : '<p>單人任務：到河畔救援站領取裝備，接回一位居民。完成路線回報後即可自行撤離或呼叫接駁機。</p>';
       body.innerHTML =
         state.players
           .map(
@@ -276,21 +290,10 @@ export function studentUI(game, send, identity, leave) {
               '</p>',
           )
           .join('') +
-        '<div class="actions"><button data-act="support">向隊友求援</button><button data-item="radio">呼叫老師</button></div><section><h3>近距補給與搭載</h3><label>隊友<select id="mate">' +
-        options(
-          state.players
-            .filter((x) => x.id !== me.id)
-            .map((x) => [x.id, x.name]),
-        ) +
-        '</select></label><label>道具<select id="gift">' +
-        options(
-          Object.entries(me.items)
-            .filter(([, n]) => n)
-            .map(([k, n]) => [k, ITEMS[k] + ' ×' + n]),
-        ) +
-        '</select></label><div class="actions"><button id="trade">交付道具</button><button id="ride">搭乘隊友救援車</button>' +
-        (me.onboard ? '<button data-act="passengerOff">下車</button>' : '') +
-        '</div></section>' +
+        '<div class="actions"><button data-item="radio">呼叫老師</button>' +
+        (peers.length ? '<button data-act="support">向隊友求援</button>' : '') +
+        '</div>' +
+        nearbyActions +
         (state.stage === 5
           ? '<button class="primary" data-act="dispatch">呼叫全隊四座接駁機</button>'
           : '') +
@@ -599,6 +602,8 @@ export function studentUI(game, send, identity, leave) {
             ? '全班計時與移動已暫停。'
             : s.flight
               ? '四座接駁機正在接人，請原地等候。'
+              : s.stage === 5 && me.ready && !s.rescues
+                ? '先接回一位居民並送到撤離中心，再啟動接駁。'
               : s.stage === 5 && me.ready
                 ? '開啟小隊呼叫接駁機，或依路線自行到中心互動。'
                 : me.evacuated
@@ -606,7 +611,7 @@ export function studentUI(game, send, identity, leave) {
                   : me.task
                     ? '從任務電臺查看題意並提交答案。'
                     : s.stage === 5 && !me.ready
-                      ? '按「最終調度」，與同學討論地面及空中方案。'
+                      ? '按「最終調度」，比較地面與空中方案。'
                       : '跟隨小地圖虛線，靠近發光信標並按互動。';
       $('metrics').innerHTML =
         '<b>' +

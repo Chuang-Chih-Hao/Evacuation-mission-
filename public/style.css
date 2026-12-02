@@ -139,13 +139,19 @@ select:focus-visible {
   min-height: 83svh;
   margin: auto;
   display: grid;
-  grid-template-columns: 44% 56%;
+  grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr);
   align-items: center;
-  gap: 0;
+  gap: clamp(1.25rem, 3vw, 3.5rem);
   padding: 3vw 1vw;
 }
 .intro {
-  padding: 2rem 3vw 2rem 1vw;
+  min-width: 0;
+  container-type: inline-size;
+  padding: 2rem 0;
+}
+.intro .eng {
+  font-size: clamp(1rem, 5.4vw, 5.75rem);
+  font-size: clamp(1rem, 14.5cqi, 6.7rem);
 }
 .tag {
   display: inline-flex;
@@ -626,7 +632,7 @@ ul {
     display: inline;
   }
 }
-@media (max-width: 760px) {
+@media (max-width: 52rem) {
   .cover {
     display: flex;
     flex-direction: column;
@@ -638,8 +644,7 @@ ul {
   .intro {
     padding: 1rem 0;
   }
-  .eng {
-    font-size: clamp(3.6rem, 13vw, 6rem);
+  .intro .eng {
     margin: 0.8rem 0;
   }
   .islandPreview {
@@ -648,6 +653,8 @@ ul {
   .coverFacts {
     margin-top: 1rem;
   }
+}
+@media (max-width: 760px) {
   .entry {
     display: block;
     padding: 1.2rem 0;

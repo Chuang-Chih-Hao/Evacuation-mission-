@@ -515,7 +515,7 @@ function finalTask(r, p) {
 function dispatch(r) {
   demand(
     r.stage === 5 && r.plan && r.players.every((x) => x.ready),
-    '等候四位隊員確認路線',
+    '請先讓本場每位隊員確認路線',
   );
   demand(r.rescues > 0, '請先將至少一位居民護送回中心');
   demand(!r.flight, '接駁機已出發');
@@ -650,7 +650,7 @@ function submit(r, p, input, qid) {
   if (!r.teamUnlock && r.players.length && r.players.every((x) => x.done > 0)) {
     r.teamUnlock = true;
     for (const x of r.players) unlock(x, 'van');
-    note(r, '全隊各自完成工作，已解鎖共乘救援車');
+    note(r, '本場隊員皆已完成首次任務，救援車已解鎖');
   }
   note(r, p.name + ' 完成「' + q.goal + '」');
 }
@@ -678,6 +678,7 @@ export function student(r, p, msg) {
     return;
   }
   if (op === 'support') {
+    demand(r.players.length > 1, '單人任務可使用無線電呼叫老師');
     p.request = '請求隊友救援';
     note(r, p.name + ' 發出隊友救援請求');
     return;
@@ -717,8 +718,8 @@ export function teacher(r, m) {
   const p = r.players.find((x) => x.id === target);
   if (op === 'start') {
     demand(
-      r.status === 'lobby' && r.players.length === 4,
-      '四位學生都集合後即可開始',
+      r.status === 'lobby' && r.players.some((member) => member.online),
+      '至少一位學生在線即可開始',
     );
     r.status = 'playing';
     note(r, '救援指揮官已啟動任務');
@@ -766,9 +767,11 @@ export function teacher(r, m) {
   }
   if (op === 'phase') {
     const i = Number(value);
+    demand(Number.isInteger(i) && i >= 0 && i < 7, '請選擇有效的遊戲階段');
     demand(
-      Number.isInteger(i) && i >= 0 && i < 7 && r.players.length === 4,
-      '切換階段前請先讓四位隊員集合',
+      r.players.length > 0 &&
+        (r.status !== 'lobby' || r.players.some((member) => member.online)),
+      '請先讓一位學生上線',
     );
     r.status = 'playing';
     r.elapsed = (r.deadlines || MINUTES.map((n) => n * 60))[i];

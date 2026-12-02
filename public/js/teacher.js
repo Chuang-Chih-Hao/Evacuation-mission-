@@ -169,8 +169,8 @@ export function teacherUI(game, send, leave) {
       selected = s.players[0]?.id || '';
     const p = s.players.find((p) => p.id === selected);
     $('code').textContent = s.code;
-    $('online').textContent =
-      s.players.filter((x) => x.online).length + '／4 在線';
+    const online = s.players.filter((member) => member.online).length;
+    $('online').textContent = online + ' 人在線 · ' + s.players.length + ' 人已加入';
     $('joinUrl').textContent = location.origin + '/student?room=' + s.code;
     $('stageName').textContent =
       STAGES[s.stage] +
@@ -189,7 +189,8 @@ export function teacherUI(game, send, leave) {
       '　階段 ' +
       clock(s.stageLeft);
     for (const [op, can] of [
-      ['start', s.status === 'lobby' && s.players.length === 4],
+      ['start', s.status === 'lobby' && online > 0],
+      ['phase', s.players.length > 0 && (s.status !== 'lobby' || online > 0)],
       ['pause', s.status === 'playing'],
       ['resume', s.status === 'paused'],
       [
