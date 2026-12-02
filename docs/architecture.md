@@ -2,9 +2,9 @@
 
 ## 執行路徑
 
-Node HTTP 服務提供靜態資源及 /health，ws 接手同源 /live WebSocket。在 Render 上，TLS 由入口終結，瀏覽器使用 WSS。每個瀏覽器用 Three.js WebGL 2 自行繪製霧港島。美術為原創幾何與材質，地景使用 InstancedMesh。前端套件由同一個服務提供，不依賴第三方 CDN、分析或追蹤。
+Node HTTP 服務提供靜態資源及 /health，ws 接手同源 /live WebSocket。在 Render 上，TLS 由入口終結，瀏覽器使用 WSS。預設以 Canvas 2D 投影第三人稱場景。選擇省電或標準 3D 才載入 Three.js WebGL 2。美術為原創幾何與材質，地景使用 InstancedMesh。前端套件由同一個服務提供，不依賴第三方 CDN、分析或追蹤。
 
-房間啟動時伺服器管理本場一至四個獨立的學生身分，驗證角色權限、題目、物資、座位、速度、輸入方向和邊界。伺服器每約 60 ms 推進模擬，每約 180 ms 提供可見狀態，各瀏覽器進行視覺插值。瀏覽器只傳移動方向，不決定座標。校正時鐘使用實際經過時間；執行環境若長時間阻塞會限制單步時長。
+房間啟動時伺服器管理本場一至四個獨立的學生身分，驗證角色權限、題目、物資、座位、速度、輸入方向和邊界。伺服器每約 60 ms 推進模擬，每步廣播帶模擬時間的座標，約每 180 ms 附上各角色可見的完整狀態。師生根據相鄰樣本逐幀內插，傳送與重開局會重設位置樣本。瀏覽器只傳移動方向，不決定座標。校正時鐘使用實際經過時間；執行環境若長時間阻塞會限制單步時長。
 
 ## 路線與事件
 
@@ -31,7 +31,7 @@ Node HTTP 服務提供靜態資源及 /health，ws 接手同源 /live WebSocket�
 | game/engine.js | 權威遊戲時鐘、物資、事件、教師操作與團隊結果 |
 | game/math.js、game/field-tasks.js | 驗證題庫、現場路線與班次快照、答案解析、解法可見性 |
 | public/js/world.js | 地點、模型占地、路網與單位換算 |
-| public/js/scene.js、map.js | 3D 城市、車輛與動畫、2D 戰術地圖 |
+| public/js/display.js、cpu-scene.js、scene.js、motion.js、map.js | 3D 城市、車輛與動畫、2D 戰術地圖 |
 | public/js/student.js、teacher.js、client.js | 課堂操作、表單、登入重連與顯示 |
 | test、scripts/browser-smoke.py | 遊戲規則、真實連線及瀏覽器驗收 |
 

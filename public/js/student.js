@@ -8,8 +8,8 @@ import {
   route,
   st,
 } from './world.js';
-import { makeScene } from './scene.js';
-import { drawMap } from './map.js';
+import { createDisplay, qualitySelect, readQuality, saveQuality } from './display.js';
+import { drawMap, animateMaps } from './map.js';
 import {
   $,
   esc,
@@ -20,7 +20,7 @@ import {
   report,
   planTable,
 } from './ui.js';
-export function studentUI(game, send, identity, leave) {
+export function studentUI(game, send, identity, leave, motion) {
   let state,
     me,
     world = null,
@@ -37,7 +37,7 @@ export function studentUI(game, send, identity, leave) {
     draftId = '',
     previousInventory = null,
     audio = null;
-  let low = localStorage.getItem('evac.low') === '1',
+  let preset = readQuality('student'),
     reduced =
       localStorage.getItem('evac.reduced') === '1' ||
       matchMedia('(prefers-reduced-motion: reduce)').matches,
@@ -48,11 +48,22 @@ export function studentUI(game, send, identity, leave) {
  <div class="hud metrics"><div class="glass" id="metrics"></div></div><div class="joy" id="joy" aria-label="移動搖桿"><i></i></div>
  <div class="hud dock"><button class="mainact" id="interact">互動 E</button><button data-panel="bag">背包 I</button><button data-panel="team">小隊</button><button data-panel="map">地圖 M</button></div>
  <div id="pickup" class="pickup" aria-live="polite" hidden></div><aside class="drawer" id="drawer" hidden><header><h2 id="drawerTitle"></h2><button id="close" aria-label="關閉面板">✕</button></header><div id="drawerBody"></div></aside></div>`;
-  try {
-    world = makeScene($('world'), { low, reduced });
-  } catch {
-    toast('WebGL 無法啟動，請使用支援 WebGL 2 的瀏覽器並開啟硬體加速');
-  }
+  world = createDisplay($('world'), { role: 'student', reduced, motion, onFallback() {
+    preset = 'cpu';
+    if (panel === 'settings') renderPanel(true);
+    toast('此裝置已切換到最低 CPU 畫質');
+  } });
+  game.addEventListener('change', e => {
+    if (!e.target.matches('[data-quality]')) return;
+    preset = e.target.value;
+    saveQuality('student', preset);
+    world.quality(preset, reduced);
+  });
+  animateMaps(now => {
+    if (!state || !me) return;
+    drawMap($('mini'), state, identity, goal, false, motion, now, preset);
+    if (panel === 'map') drawMap($('bigMap'), state, identity, goal, true, motion, now, preset);
+  }, () => state?.status === 'playing');
   function sound(high = false) {
     if (silent) return;
     try {
@@ -151,11 +162,10 @@ export function studentUI(game, send, identity, leave) {
       manual,
       silent,
       reduced,
-      low,
+      preset,
       state.rescues,
     ]);
     if (!force && signature === sig) {
-      if (panel === 'map') drawMap($('bigMap'), state, me.id, goal, true);
       return;
     }
     sig = signature;
@@ -313,7 +323,7 @@ export function studentUI(game, send, identity, leave) {
         sig = '';
         renderPanel();
       };
-      drawMap($('bigMap'), state, me.id, goal, true);
+      drawMap($('bigMap'), state, me.id, goal, true, motion, performance.now(), preset);
       $('mapInfo').textContent =
         '目前指向 ' +
         goal.name +
@@ -324,11 +334,9 @@ export function studentUI(game, send, identity, leave) {
       body.innerHTML =
         '<h3>移動與任務</h3><p>WASD 或方向鍵移動，拖曳畫面轉動視角。E 互動、M 地圖、I 背包、Esc 關閉面板。解鎖跑步後按住 Shift 加速。觸控請用左下搖桿及底部按鈕。</p><p>課堂 1 分鐘等於故事 2 分 15 秒。地圖 1 格為 1.25 公尺，ETA 依當下道路與候車估算。調度演練使用題目列出的獨立里程。</p><div class="chips"><button id="mute">音效：' +
         (silent ? '關' : '開') +
-        '</button><button id="quality">畫質：' +
-        (low ? '省電' : '標準') +
         '</button><button id="effects">動態：' +
         (reduced ? '減少' : '標準') +
-        '</button></div><section><button id="exit">離開任務</button></section>';
+        '</button></div>' + qualitySelect('student') + '<section><button id="exit">離開任務</button></section>';
     } else if (panel === 'results') {
       const win =
         state.players.length && state.players.every((p) => p.evacuated);
@@ -383,16 +391,12 @@ export function studentUI(game, send, identity, leave) {
       localStorage.setItem('evac.mute', silent ? '1' : '0');
       sound(true);
     }
-    if (b.id === 'quality') {
-      low = !low;
-      localStorage.setItem('evac.low', low ? '1' : '0');
-    }
     if (b.id === 'effects') {
       reduced = !reduced;
       localStorage.setItem('evac.reduced', reduced ? '1' : '0');
     }
-    if (['mute', 'quality', 'effects'].includes(b.id)) {
-      world?.quality(low, reduced);
+    if (['mute', 'effects'].includes(b.id)) {
+      world?.quality(preset, reduced);
       renderPanel(true);
     }
     if (b.id === 'exit')
@@ -448,7 +452,7 @@ export function studentUI(game, send, identity, leave) {
       ].includes(k)
     ) {
       e.preventDefault();
-      keys.add(k);
+      if (!keys.has(k)) { keys.add(k); sendInput(); }
       return;
     }
     if (e.repeat) return;
@@ -456,18 +460,18 @@ export function studentUI(game, send, identity, leave) {
     if (k === 'i') setPanel(panel === 'bag' ? '' : 'bag');
     if (k === 'm') setPanel(panel === 'map' ? '' : 'map');
   });
-  addEventListener('keyup', (e) => keys.delete(e.key.toLowerCase()));
-  const canvas = $('world');
-  canvas.onpointerdown = (e) => {
+  addEventListener('keyup', (e) => { if (keys.delete(e.key.toLowerCase())) sendInput(); });
+  game.onpointerdown = (e) => {
+    if (e.target.id !== 'world') return;
     drag = { x: e.clientX, y: e.clientY };
-    canvas.setPointerCapture(e.pointerId);
+    e.target.setPointerCapture(e.pointerId);
   };
-  canvas.onpointermove = (e) => {
+  game.onpointermove = (e) => {
     if (!drag) return;
     world?.drag(e.clientX - drag.x, e.clientY - drag.y);
     drag = { x: e.clientX, y: e.clientY };
   };
-  canvas.onpointerup = canvas.onpointercancel = () => (drag = null);
+  game.onpointerup = game.onpointercancel = () => (drag = null);
   const j = $('joy');
   function joystick(e) {
     const r = j.getBoundingClientRect();
@@ -483,6 +487,7 @@ export function studentUI(game, send, identity, leave) {
     joyId = e.pointerId;
     j.setPointerCapture(joyId);
     joystick(e);
+    sendInput();
   };
   j.onpointermove = (e) => {
     if (joyId === e.pointerId) joystick(e);
@@ -491,14 +496,15 @@ export function studentUI(game, send, identity, leave) {
     joyId = null;
     joyX = joyY = 0;
     j.firstElementChild.style.transform = '';
+    sendInput();
   };
-  setInterval(() => {
+  function sendInput() {
     if (
       !state ||
       state.status !== 'playing' ||
       panel ||
       !me ||
-      me.frozen ||
+      me.frozen || me.evacuated || me.onboard || state.flight ||
       me.task
     ) {
       if (moving) resetKeys();
@@ -530,7 +536,8 @@ export function studentUI(game, send, identity, leave) {
       shifted = false;
       send('vehicle', { value: 'walk' });
     }
-  }, 100);
+  }
+  setInterval(sendInput, 100);
   return {
     update(s) {
       state = s;
@@ -571,7 +578,6 @@ export function studentUI(game, send, identity, leave) {
       previousInventory = { ...me.items };
       goal = nextGoal();
       world?.set(s, identity, goal);
-      drawMap($('mini'), s, identity, goal);
       $('stage').textContent =
         STAGES[s.stage] +
         '　' +

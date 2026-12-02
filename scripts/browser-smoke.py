@@ -26,7 +26,6 @@ async def main():
         sessions, errors = [], []
         async def client(role, index, viewport):
             context = await browser.new_context(viewport=viewport, ignore_https_errors=bool(os.getenv('BROWSER_PROXY')), reduced_motion='reduce', has_touch=role=='student' and index==3)
-            await context.add_init_script("localStorage.setItem('evac.low','1')")
             page = await context.new_page()
             rec = {'state': None, 'events': [], 'role': role}
             def listen(ws):
@@ -34,7 +33,7 @@ async def main():
                     msg = json.loads(raw)
                     if msg['type'] == 'state':
                         rec['state'] = msg['state']
-                    elif msg['type'] != 'bank':
+                    elif msg['type'] not in ('bank','motion'):
                         rec['events'].append(msg['type'])
                 ws.on('framereceived', frame)
             page.on('websocket', listen)
@@ -158,6 +157,14 @@ async def classroom(browser,teacher,seen,code,client,errors):
             await cdp.send('Input.dispatchTouchEvent',{'type':'touchEnd','touchPoints':[]})
         await teacher.locator('#switchView').click()
         await teacher.locator('#watch').wait_for()
+        assert await teacher.locator('#watch[data-renderer=cpu]').evaluate("c=>!!c.getContext('2d')")
+        assert await page.locator('#world[data-renderer=cpu]').evaluate("c=>!!c.getContext('2d')")
+        await teacher.locator('#game [data-quality]').select_option('low')
+        await teacher.locator('#watch[data-renderer=low]').wait_for()
+        await page.locator('#settings').click()
+        await page.locator('#game [data-quality]').select_option('standard')
+        await page.locator('#world[data-renderer=standard]').wait_for()
+        await page.locator('#close').click()
         assert await teacher.locator('#watch').evaluate("c=>!!c.getContext('webgl2')")
         assert await page.locator('#world').evaluate("c=>!!c.getContext('webgl2')")
         if SHOTS:

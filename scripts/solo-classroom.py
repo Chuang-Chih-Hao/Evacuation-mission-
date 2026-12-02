@@ -68,7 +68,6 @@ async def classroom(browser, key):
     async def enter(role, touch=False):
         context = await browser.new_context(viewport={'width': 900, 'height': 680},
                                             reduced_motion='reduce', has_touch=touch)
-        await context.add_init_script("localStorage.setItem('evac.low','1')")
         page = await context.new_page()
         def frame(raw):
             message = json.loads(raw)

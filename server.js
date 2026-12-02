@@ -345,6 +345,18 @@ export function createServer({
     for (const [code, r] of rooms) {
       tick(r, dt);
       if (now - lastPush >= 180) broadcast(r);
+      else if (r.status === 'playing') {
+        // Motion uses each physics tick. Questions, inventory and logs stay on the slower channel.
+        const frame = {
+          type: 'motion', motionTime: r.clock * 1000, generation: r.generation, status: r.status,
+          players: r.players.map(p => ({
+            id: p.id, x: p.x, z: p.z, dir: p.dir, poseVersion: p.poseVersion || 0,
+            vehicle: r.players.find(driver => driver.id === p.onboard)?.vehicle || p.vehicle,
+          })),
+          flight: r.flight && { x: r.flight.x, z: r.flight.z, dir: r.flight.dir, onboard: r.flight.onboard },
+        };
+        for (const ws of wss.clients) if (ws.room === r) send(ws, frame);
+      }
       if (
         !r.teacherOnline &&
         !r.players.some((x) => x.online) &&

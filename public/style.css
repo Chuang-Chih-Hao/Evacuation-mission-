@@ -748,3 +748,9 @@ ul {
   font-weight: 700;
   font-size: 0.85rem;
 }
+.strip label:has([data-quality]) {
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+}
+.strip [data-quality] { width: auto; }

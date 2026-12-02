@@ -24,7 +24,6 @@ import {
   route,
   traverse,
   passable,
-  ROADS,
 } from '../public/js/world.js';
 export const EVENTS = {
   rain: '暴雨來襲',
@@ -156,10 +155,10 @@ function board(r, p, v) {
   if (v === 'car' || v === 'van')
     demand(!p.damaged && p.fuel > 0, '請先維修或加油');
   if (v === 'scooter') demand(!p.damaged && p.battery > 0, '請先更換電池');
-  if (p.vehicle === 'heli' && v !== 'heli' && !passable(p.x, p.z, r.closed)) {
-    const sites = ROADS.flatMap((z) => ROADS.map((x) => ({ x, z })));
-    Object.assign(p, sites.sort((a, b) => dist(p, a) - dist(p, b))[0]);
-  }
+  if (v === 'heli')
+    demand(passable(p.x, p.z, r.closed, true), '旋翼周圍空間不足，請先移到開闊處起飛');
+  if (p.vehicle === 'heli' && v !== 'heli')
+    demand(passable(p.x, p.z, r.closed), '此處無法降落，請先飛到道路或空地');
   p.onboard = null;
   p.vehicle = v;
   p.wait = v === 'bus' ? 8 + r.delay : 0;
@@ -181,11 +180,20 @@ function closeBridge(r, value) {
   r.closed = value;
   if (value)
     for (const p of r.players)
-      if (Math.abs(p.x) < 5 && p.z > 8 && p.z < 22) {
+      if (p.vehicle !== 'heli' && !r.flight?.onboard.includes(p.id) && Math.abs(p.x) < 5 && p.z > 8 && p.z < 22) {
         p.z = p.z < 15 ? 7.5 : 22.5;
+        p.poseVersion = (p.poseVersion || 0) + 1;
       }
 }
 function phase(r, i) {
+  // If dispatch is interrupted, put airborne passengers back on legal terrain.
+  for (const id of r.flight?.onboard || []) {
+    const p = r.players.find(member => member.id === id);
+    if (p && !passable(p.x, p.z, r.closed, p.vehicle === 'heli')) {
+      Object.assign(p, SAFE);
+      p.poseVersion = (p.poseVersion || 0) + 1;
+    }
+  }
   r.flight = null;
   r.stage = i;
   if (i >= 3) r.stormTarget = Math.min(r.stormTarget, 76 - (i - 3) * 10);
@@ -645,7 +653,10 @@ function submit(r, p, input, qid) {
   } else if (q.station === 'final') {
     p.ready = true;
     unlock(p, 'heli');
-    if (q.answer === 1) board(r, p, 'heli');
+    if (q.answer === 1) {
+      if (passable(p.x, p.z, r.closed, true)) board(r, p, 'heli');
+      else note(r, '直升機已解鎖，請到開闊處起飛或等候全隊接駁', p.id);
+    }
   } else grantReward(r, p, q.station);
   if (!r.teamUnlock && r.players.length && r.players.every((x) => x.done > 0)) {
     r.teamUnlock = true;
@@ -839,6 +850,7 @@ export function teacher(r, m) {
   else if (op === 'unlock') unlock(p, value);
   else if (op === 'resetPos' || op === 'safe') {
     Object.assign(p, op === 'safe' ? SAFE : START[p.slot]);
+    p.poseVersion = (p.poseVersion || 0) + 1;
     p.onboard = null;
     p.dx = p.dz = 0;
   } else if (op === 'replace') {
@@ -919,6 +931,7 @@ export function snapshot(r, viewer, admin = false) {
     stage: r.stage,
     elapsed: r.elapsed,
     duration: r.duration,
+    motionTime: r.clock * 1000,
     stageLeft: Math.max(0, (bounds[r.stage + 1] ?? r.duration) - r.elapsed),
     nextStorm: Math.max(
       0,
@@ -962,6 +975,7 @@ export function snapshot(r, viewer, admin = false) {
         x: p.x,
         z: p.z,
         dir: p.dir,
+        poseVersion: p.poseVersion || 0,
         vehicle: mode.vehicle,
         speed: num(v),
         wait: mode.wait,

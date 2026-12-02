@@ -7,6 +7,7 @@ import {
   mkdirSync,
 } from 'node:fs';
 import { dirname } from 'node:path';
+import { passable, START } from '../public/js/world.js';
 export function openStorage(file, teacherFingerprint) {
   const rooms = new Map();
   if (!file) return { rooms, save() {} };
@@ -21,6 +22,9 @@ export function openStorage(file, teacherFingerprint) {
         room.teacherOnline = false;
         room.receipts = new Set(room.receipts || []);
         for (const p of room.players) {
+          if (p.vehicle === 'heli' && !room.flight?.onboard.includes(p.id) &&
+              !passable(p.x, p.z, room.closed, true))
+            Object.assign(p, START[p.slot]);
           p.online = false;
           p.dx = p.dz = 0;
           p.hold = 0;
